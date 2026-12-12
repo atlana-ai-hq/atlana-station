@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/logo.png" alt="Logo do Atlana" width="128" height="128"></p>
+<p align="center"><img src="docs/assets/readme-logo.png" alt="Atlana Station" width="96" height="96"></p>
 
 <h1 align="center">Atlana Station</h1>
 <p align="center"><sub>Parte do <a href="https://github.com/atlana-ai-hq"><img src="https://raw.githubusercontent.com/atlana-ai-hq/.github/main/brand/favicon.svg" width="14" height="14" alt=""> Atlana</a></sub></p>
