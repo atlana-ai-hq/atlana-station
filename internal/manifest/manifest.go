@@ -308,9 +308,7 @@ func checkContent(p *Pack, rep *Report) {
 			rep.errorf(mf, "skills: %q is declared, but %s doesn't exist", s, rel(p.Dir, skillFile))
 			continue
 		}
-		for _, is := range ValidateSkill(dir) {
-			rep.Issues = append(rep.Issues, is)
-		}
+		rep.Issues = append(rep.Issues, ValidateSkill(dir)...)
 	}
 	if entries, err := os.ReadDir(filepath.Join(p.Dir, "skills")); err == nil {
 		for _, e := range entries {

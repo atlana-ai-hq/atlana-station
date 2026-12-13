@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -37,6 +38,7 @@ type Moon struct {
 	Auth       string `yaml:"auth"`
 	Endpoint   string `yaml:"endpoint"`
 	Role       string `yaml:"role"`
+	Access     string `yaml:"access"`
 	Fallback   []struct {
 		Provider string `yaml:"provider"`
 		Auth     string `yaml:"auth"`
@@ -200,6 +202,7 @@ func Check(dir string) (Moon, []Issue) {
 			add(field, i18n.Sprintf("pack %q has no MCP server %q", srv.Pack, srv.Server))
 		}
 	}
+	accessRules(m, add)
 	// The schema rejects these too; this says why in plain words.
 	if m.Memory != nil && m.Memory.Namespace == "shared" {
 		add("memory.namespace", i18n.T("the namespace shared is reserved; use mode: shared to write to it"))
@@ -295,5 +298,72 @@ func providerRules(prefix, provider, auth, endpoint string, add func(field, msg 
 	}
 	if provider == "openrouter" && auth != "" && auth != "api_key" {
 		add(prefix+"auth", i18n.T("OpenRouter needs an API key: use `auth: api_key` or leave auth out"))
+	}
+}
+
+// accessLevels is what each provider's subscription CLI can do with access
+// (atlana-moons US-37): claude asks through its permission prompt tool,
+// Codex (openai) has a sandbox but no prompt. API keys and other providers
+// are chat only.
+var accessLevels = map[string][]string{
+	"claude": {"read", "ask", "write"},
+	"openai": {"read", "write"},
+}
+
+// accessProviders names the providers that can do level, for the message.
+func accessProviders(level string) []string {
+	var out []string
+	for _, p := range []string{"claude", "openai"} {
+		if slices.Contains(accessLevels[p], level) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// canAccess reports whether provider with auth (empty is a subscription)
+// can do level.
+func canAccess(provider, auth, level string) bool {
+	if auth != "" && auth != "subscription" {
+		return false
+	}
+	return slices.Contains(accessLevels[provider], level)
+}
+
+// accessRules checks access against the role and every model the moon may
+// run on: write only for a worker (the default role), a watcher or an
+// orchestrator at most read, and only what the provider's CLI can do.
+func accessRules(m Moon, add func(field, msg string)) {
+	level := m.Access
+	if level != "read" && level != "ask" && level != "write" {
+		return // absent, or already refused by the schema
+	}
+	switch role := m.Role; {
+	case level == "write" && role != "" && role != "worker":
+		add("access", i18n.Sprintf("`access: write` is only for a worker, not a %s; use read or ask", role))
+	case level == "ask" && (role == "watcher" || role == "orchestrator"):
+		add("access", i18n.Sprintf("a %s may only read: use `access: read` or leave it out", role))
+	}
+	check := func(field, provider, auth string) {
+		if canAccess(provider, auth, level) {
+			return
+		}
+		can := strings.Join(accessProviders(level), ", ")
+		if slices.Contains(accessLevels[provider], level) { // right provider, wrong auth
+			add(field, i18n.Sprintf("`access: %s` works only through a subscription CLI (%s), not auth %s", level, can, auth))
+			return
+		}
+		add(field, i18n.Sprintf("%s can't do `access: %s`; use a subscription of %s, or leave access out", provider, level, can))
+	}
+	check("access", m.Provider, m.Auth)
+	for i, f := range m.Fallback {
+		p, auth := f.Provider, f.Auth
+		if p == "" {
+			p = m.Provider
+			if auth == "" {
+				auth = m.Auth
+			}
+		}
+		check(fmt.Sprintf("fallback.%d", i), p, auth)
 	}
 }

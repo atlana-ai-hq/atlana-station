@@ -33,6 +33,11 @@ jobs:
       - name: go test
         run: go test -race -cover ./...
 
+      - name: staticcheck
+        uses: dominikh/staticcheck-action@9716614d4101e79b4340dd97b10e54d68234e431 # v1
+        with:
+          install-go: false
+
       - name: Windows build (the moons hand-off has a Windows path)
         run: GOOS=windows go vet ./...
 

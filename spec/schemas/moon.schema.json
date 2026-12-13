@@ -14,6 +14,10 @@
     "model": {"type": "string"},
     "lead": {"type": "boolean"},
     "role": {"enum": ["worker", "orchestrator", "watcher"], "default": "worker"},
+    "access": {
+      "description": "What the moon may change with the provider's built-in tools. Omitted means none (chat and MCP tools only).",
+      "enum": ["read", "ask", "write"]
+    },
     "fallback": {
       "type": "array",
       "maxItems": 5,
