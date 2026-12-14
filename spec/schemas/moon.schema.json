@@ -13,7 +13,7 @@
     "endpoint": {"type": "string", "pattern": "^https?://[^\\s]+$"},
     "model": {"type": "string"},
     "lead": {"type": "boolean"},
-    "role": {"enum": ["worker", "orchestrator", "watcher"], "default": "worker"},
+    "role": {"description": "worker, orchestrator, watcher, or a role defined under roles: in moons.yaml", "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$", "default": "worker"},
     "access": {
       "description": "What the moon may change with the provider's built-in tools. Omitted means none (chat and MCP tools only).",
       "enum": ["read", "ask", "write"]
