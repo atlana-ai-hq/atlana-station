@@ -5,9 +5,12 @@ import (
 	"testing"
 )
 
-// Moon roles (atlana-moons US-24).
+// Moon roles (atlana-moons US-24). A custom role name (atlana-moons US-34)
+// is valid here: only moons, which reads moons.yaml roles:, knows whether it
+// is defined.
 func TestRole(t *testing.T) {
-	for role, valid := range map[string]bool{"worker": true, "orchestrator": true, "watcher": true, "boss": false, "": false} {
+	for role, valid := range map[string]bool{"worker": true, "orchestrator": true, "watcher": true, "reviewer": true, "docs-writer": true,
+		"Boss": false, "1st": false, "a b": false, `""`: false, "[worker]": false} {
 		dir := t.TempDir()
 		write(t, dir, map[string]string{"moon.yaml": base + "role: " + role + "\n"})
 		_, issues := Check(dir)
