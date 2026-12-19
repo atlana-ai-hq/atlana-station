@@ -35,7 +35,7 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 ```bash
 gofmt -l .                       # must print nothing
 go vet ./...
-go test -race ./...
+go test -count=1 -race ./...      # without -count=1, caching the recovery tests takes longer than running them
 go run ./cmd/station validate packs
 go run ./cmd/station validate templates
 go run ./cmd/station scan .         # private names from ~/.config/atlana/private-names.txt

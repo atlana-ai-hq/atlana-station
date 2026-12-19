@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -494,7 +495,7 @@ func TestMCPMergeKeepsUserConfig(t *testing.T) {
 			t.Errorf(".claude.json without %s:\n%s", want, b)
 		}
 	}
-	if st, _ := os.Stat(claudeJSON); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(claudeJSON); st.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Errorf("permissions changed to %v", st.Mode().Perm())
 	}
 	if b, _ := os.ReadFile(codexTOML); !strings.HasPrefix(string(b), "model = \"o3\"\n\n[mcp_servers.demo]\n") || !strings.Contains(string(b), `env_vars = ["TOKEN"]`) {
@@ -611,6 +612,9 @@ func TestMCPServerRemovedFromPack(t *testing.T) {
 	}
 }
 
+// inJSON is a path as JSON writes it: Windows' separator is escaped.
+func inJSON(path string) string { return strings.ReplaceAll(path, `\`, `\\`) }
+
 func setupAgentsHooks(t *testing.T) fixture {
 	t.Helper()
 	f := setupMCP(t)
@@ -693,7 +697,7 @@ func TestHooksInstallKeepsUserHooks(t *testing.T) {
 	b, _ := os.ReadFile(settings)
 	got := string(b)
 	dir := filepath.Join(f.env.Home, ".config", "atlana", "hooks", "claude")
-	for _, want := range []string{`"theme": "dark"`, `"meu-hook"`, `"PreToolUse"`, `"Stop"`, "--event pre_tool --dir '" + dir + "'", "--event stop"} {
+	for _, want := range []string{`"theme": "dark"`, `"meu-hook"`, `"PreToolUse"`, `"Stop"`, "--event pre_tool --dir '" + inJSON(dir) + "'", "--event stop"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("settings.json without %s:\n%s", want, got)
 		}
@@ -701,7 +705,7 @@ func TestHooksInstallKeepsUserHooks(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "guard", "run.sh")); err != nil {
 		t.Fatal("hook script not copied")
 	}
-	if st, _ := os.Stat(filepath.Join(dir, "demo", "guard", "run.sh")); st.Mode()&0o111 == 0 {
+	if st, _ := os.Stat(filepath.Join(dir, "demo", "guard", "run.sh")); st.Mode()&0o111 == 0 && runtime.GOOS != "windows" {
 		t.Fatal("script perdeu o +x")
 	}
 	if again := f.planScope(t, adapter.ScopeUser, mods, "claude"); again.Changes() != 0 {
@@ -811,7 +815,7 @@ func TestOpenCodeRulesAndHooks(t *testing.T) {
 	}
 	b, _ := os.ReadFile(cfg)
 	got := string(b)
-	for _, want := range []string{`"~/meu.md"`, `"theme": "t"`, `"demo"`, filepath.Join(root, "*.md")} {
+	for _, want := range []string{`"~/meu.md"`, `"theme": "t"`, `"demo"`, inJSON(filepath.Join(root, "*.md"))} {
 		if !strings.Contains(got, want) {
 			t.Errorf("opencode.json without %s:\n%s", want, got)
 		}
@@ -895,6 +899,9 @@ func TestCommandsInstall(t *testing.T) {
 }
 
 func TestAntigravityHookMatcher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	f := setupAgentsHooks(t) // guard: pre_tool, tool [edit, write]
 	hooks := []manifest.Module{manifest.ModuleHooks}
 	matcher := func() string {

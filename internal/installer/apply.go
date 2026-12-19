@@ -78,6 +78,9 @@ func ApplyContext(ctx context.Context, plan *Plan, now time.Time, commit func() 
 	if err == nil {
 		err = ctx.Err()
 	}
+	if err == nil {
+		err = t.recheck()
+	}
 	if err == nil && commit != nil {
 		err = commit()
 	}
@@ -98,6 +101,21 @@ func ApplyContext(ctx context.Context, plan *Plan, now time.Time, commit func() 
 		return fmt.Errorf("%w\n%w", err, pendingChange(plan.LockPath, plan.Scope))
 	}
 	return err
+}
+
+// recheck runs right before the commit: staging takes a while, and what someone
+// changed meanwhile must not be overwritten.
+func (t *transaction) recheck() error {
+	if t.plan.Kind == KindRepair {
+		if err := t.checkRepair(); err != nil {
+			return err
+		}
+	} else if _, base, err := lockfile.LoadBase(t.plan.LockPath); base != t.plan.LockBase {
+		return ErrStaleLock
+	} else if err != nil {
+		return err
+	}
+	return checkDestinations(t.plan)
 }
 
 // nextLock turns lock into what it must say once the plan is applied.

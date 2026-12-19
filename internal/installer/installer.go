@@ -803,14 +803,10 @@ func installedHashes(plan *Plan, lock *lockfile.Lock) []itemHash {
 // every destination (removals included) against its Base, and every pack file
 // against its planned hash.
 func checkFresh(plan *Plan) error {
+	if err := checkDestinations(plan); err != nil {
+		return err
+	}
 	for _, a := range plan.Actions {
-		cur, err := hashFile(a.Path)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if cur != a.Base {
-			return &staleError{agent: a.Agent, path: a.Path}
-		}
 		if a.Source == "" {
 			continue
 		}
@@ -820,6 +816,20 @@ func checkFresh(plan *Plan) error {
 		}
 		if src != a.SHA256 {
 			return fmt.Errorf("%w: %s", ErrSourceChanged, a.Source)
+		}
+	}
+	return nil
+}
+
+// checkDestinations makes sure that every destination is as the plan saw it.
+func checkDestinations(plan *Plan) error {
+	for _, a := range plan.Actions {
+		cur, err := hashFile(a.Path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if cur != a.Base {
+			return &staleError{agent: a.Agent, path: a.Path}
 		}
 	}
 	return nil

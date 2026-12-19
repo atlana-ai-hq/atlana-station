@@ -449,12 +449,9 @@ func FindFile(root, fileName string) ([]string, error) {
 	return out, err
 }
 
+// safeRel says whether p stays inside the folder it's relative to, on every system.
 func safeRel(p string) bool {
-	if p == "" || filepath.IsAbs(p) || strings.Contains(p, `\`) {
-		return false
-	}
-	clean := filepath.Clean(p)
-	return clean != ".." && !strings.HasPrefix(clean, "../")
+	return filepath.IsLocal(p) && !strings.Contains(p, `\`)
 }
 
 func isFile(p string) bool {

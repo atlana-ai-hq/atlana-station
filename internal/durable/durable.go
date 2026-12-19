@@ -52,6 +52,7 @@ func WriteTemp(dir, prefix string, r io.Reader, mode fs.FileMode) (string, error
 	if f == nil {
 		return "", ErrSkip
 	}
+	defer f.Close() // if it panics; Windows can't delete an open file
 	err = f.Chmod(mode)
 	if err == nil {
 		_, err = io.Copy(f, r)

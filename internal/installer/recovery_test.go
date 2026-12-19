@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -609,7 +610,7 @@ func TestPendingFile(t *testing.T) {
 			t.Errorf("%q is in the pending file", no)
 		}
 	}
-	if st, _ := os.Stat(f.pendingPath()); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(f.pendingPath()); st.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Errorf("mode %v", st.Mode())
 	}
 	lockPath := LockPath(adapter.ScopeProject, f.env)
@@ -847,5 +848,47 @@ func TestRepairDoesNotLeaveTheProjectThroughALink(t *testing.T) {
 	}
 	if p := f.repair(t, nil); len(p.Kept)+len(p.Unapplied) != 0 {
 		t.Errorf("%v %v", p.Kept, p.Unapplied)
+	}
+}
+
+// An edit made while the new content is being staged stops the run too.
+func TestEditWhilePreparingIsKept(t *testing.T) {
+	f := setupShared(t)
+	mods := []manifest.Module{manifest.ModuleSkills, manifest.ModuleMCP}
+	if err := Apply(f.planScope(t, adapter.ScopeProject, mods, "claude"), now); err != nil {
+		t.Fatal(err)
+	}
+	changeItem(t, f, "v2")
+	skill := filepath.Join(f.env.WorkDir, ".claude", "skills", "drop", "SKILL.md")
+	for _, path := range []string{skill, filepath.Join(f.env.WorkDir, ".mcp.json"), LockPath(adapter.ScopeProject, f.env)} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			reset := saved(t, f)
+			defer reset()
+			p := f.planScope(t, adapter.ScopeProject, mods, "claude")
+			mine := read(t, path) + "\n"
+			edited := ""
+			durable.Step = func(op, at string) error {
+				// The last file staged is the config, so everything was checked by then.
+				if op == "write" && edited == "" && strings.Contains(at, hashName(".mcp.json")) {
+					write(t, path, mine)
+					edited = snapshot(t, f.env.WorkDir)
+				}
+				return noSync(op, at)
+			}
+			defer func() { durable.Step = noSync }()
+			err := Apply(p, now)
+			if edited == "" {
+				t.Fatal("never got to stage the config")
+			}
+			if !errors.Is(err, ErrStale) && !errors.Is(err, ErrStaleLock) {
+				t.Errorf("want a stale plan: %v", err)
+			}
+			if read(t, path) != mine {
+				t.Error("the edit is gone")
+			}
+			if s := snapshot(t, f.env.WorkDir); strings.Contains(s, durable.TempPrefix) || exists(f.pendingPath()) {
+				t.Errorf("left behind:\n%s", s)
+			}
+		})
 	}
 }

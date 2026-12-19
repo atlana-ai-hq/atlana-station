@@ -1,6 +1,6 @@
 # ADR 0025: Recoverable installations
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-17
 
 ## Context
@@ -48,6 +48,7 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 - File actions also get `Action.Base`: the destination's hash at plan time, `""` if it was absent.
 - Before anything is written, Apply checks every destination against `Base` (for a file's `OpRemove`, that's its `SHA256`) and every pack file against `Action.SHA256`.
 - The freshly loaded lock must match `LockBase`. The same bytes mean the same owners, so the owners need no separate check.
+- The destinations and the lock are checked once more after the prepare phase, right before the commit. Only an edit in the instant between that check and the rename of that file can still be lost: no file system call compares and replaces at once.
 - On any mismatch it returns `ErrStale`, `ErrSourceChanged` or `ErrStaleLock`, and nothing is written.
 - Pack files are hashed again during the copy, which is part of the prepare phase: a pack file that changes in that short window stops Apply with `ErrSourceChanged`, and nothing is written.
 
@@ -221,33 +222,38 @@ The `repair` help line reads "finish an interrupted install/uninstall" / "conclu
 
 ## Build order
 
-Each step is its own PR. The ADR moves to "accepted" only when step 5 passes.
+Steps 1–4 and most of step 5 shipped in PR #36; the Windows run came in PR #37. CI runs the tests on Linux and Windows.
+
+What the tests don't show:
+
+- a real power loss: truncated temp files are injected, and the fsync calls and their order are checked, but not what a disk keeps;
+- hooks on Windows: they're shell scripts, and `validate` refuses a pack with hooks there because Windows has no executable bit.
 
 1. **Docs** (this ADR, spec, pending schema, AGENTS.md).
-   - [ ] ADR, `spec/README.md` + `spec/README.pt-BR.md` §6/§11/§14, `spec/schemas/pending-v1.json`, AGENTS.md rules.
-   - [ ] No Go code, catalog or test changes.
+   - [x] ADR, `spec/README.md` + `spec/README.pt-BR.md` §6/§11/§14, `spec/schemas/pending-v1.json`, AGENTS.md rules.
+   - [x] No Go code, catalog or test changes.
 2. **Locking.**
-   - [ ] `internal/flock` (Unix `Flock`, Windows `LockFileEx`), no new dependency.
-   - [ ] The scope lock wraps plan → prompt → `Save`; the cache lock comes first; a catalogue lock is released after reading.
-   - [ ] `--lock-timeout` follows the TTY / `--yes` / `0` / `none` rules; `ErrBusy`.
-   - [ ] `Plan.LockBase` is recorded (step 3 checks it).
-   - [ ] `status` and `doctor` create no files and take no locks; `--dry-run` and MCP take only the cache lock of a remote source, until the plan has been computed, and leave the scope untouched (tested).
+   - [x] `internal/flock` (Unix `Flock`, Windows `LockFileEx`), no new dependency.
+   - [x] The scope lock wraps plan → prompt → `Save`; the cache lock comes first; a catalogue lock is released after reading.
+   - [x] `--lock-timeout` follows the TTY / `--yes` / `0` / `none` rules; `ErrBusy`.
+   - [x] `Plan.LockBase` is recorded (step 3 checks it).
+   - [x] `status` and `doctor` create no files and take no locks; `--dry-run` and MCP take only the cache lock of a remote source, until the plan has been computed, and leave the scope untouched (tested).
 3. **Apply re-checks.**
-   - [ ] `Action.Base` for files, checked against every destination.
-   - [ ] The hash of every `OpRemove` and the owners against the fresh lock are checked.
-   - [ ] `LockBase` is checked → `ErrStaleLock`; `ErrSourceChanged` is returned when a pack file's hash differs during the copy.
-   - [ ] A mismatch writes nothing (tested by editing between the plan and Apply).
+   - [x] `Action.Base` for files, checked against every destination.
+   - [x] The hash of every `OpRemove` and the owners against the fresh lock are checked.
+   - [x] `LockBase` is checked → `ErrStaleLock`; `ErrSourceChanged` is returned when a pack file's hash differs during the copy.
+   - [x] A mismatch writes nothing (tested by editing between the plan and Apply).
 4. **Durability + recovery, as ONE release.**
-   - [ ] fsync sequence (file, rename, dir per phase; skipped where unsupported).
-   - [ ] `.bak`, `lockfile.ErrCorrupt` with i18n, writers refuse, `status` reads `.bak`.
-   - [ ] `.atlana.lock.pending` (0600, hashes only) is written before the first rename and removed last.
-   - [ ] `station repair`: `PlanRepair` is pure, Apply runs it; exit 0/3; `.corrupt-<ts>` without a backup; `created[]` handled.
-   - [ ] The commit order means hooks never point at missing scripts.
-   - [ ] Half-clone detection and atomic clone; temp sweep; signal handling (130, deferred, forced).
+   - [x] fsync sequence (file, rename, dir per phase; skipped where unsupported).
+   - [x] `.bak`, `lockfile.ErrCorrupt` with i18n, writers refuse, `status` reads `.bak`.
+   - [x] `.atlana.lock.pending` (0600, hashes only) is written before the first rename and removed last.
+   - [x] `station repair`: `PlanRepair` is pure, Apply runs it; exit 0/3; `.corrupt-<ts>` without a backup; `created[]` handled.
+   - [x] The commit order means hooks never point at missing scripts.
+   - [x] Half-clone detection and atomic clone; temp sweep; signal handling (130, deferred, forced).
 5. **QA.**
-   - [ ] N parallel processes produce the same result as running them one after another.
-   - [ ] Parallel fetches of the same repo.
-   - [ ] A kill at every commit step, followed by `repair`, ends consistent.
-   - [ ] Injected truncation and fsync drops.
-   - [ ] A writer racing Apply.
-   - [ ] `TestCatalogCoversCode` passes.
+   - [x] N parallel processes produce the same result as running them one after another.
+   - [x] Parallel fetches of the same repo.
+   - [x] A kill at every commit step, followed by `repair`, ends consistent.
+   - [x] Injected truncation and fsync drops.
+   - [x] A writer racing Apply.
+   - [x] `TestCatalogCoversCode` passes.
