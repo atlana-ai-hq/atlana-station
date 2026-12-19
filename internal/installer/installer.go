@@ -78,6 +78,7 @@ type Plan struct {
 	Source      string
 	Scope       adapter.Scope
 	LockPath    string
+	LockBase    string // SHA256 of atlana.lock when the plan was made ("" if it didn't exist)
 	Actions     []Action
 	Targets     []Target
 	Notes       []string // skipped items and warnings
@@ -134,10 +135,11 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 	if req.Origin != "" {
 		plan.Source = req.Origin
 	}
-	lock, err := lockfile.Load(plan.LockPath)
+	lock, base, err := lockfile.LoadBase(plan.LockPath)
 	if err != nil {
 		return nil, err
 	}
+	plan.LockBase = base
 
 	explicit := len(req.Modules) > 0
 	modules := req.Modules
@@ -581,10 +583,11 @@ func (fp *filePlanner) finish() error {
 // Empty agents = every agent in the lock.
 func PlanUninstall(pack string, agents []string, scope adapter.Scope, env adapter.Env) (*Plan, error) {
 	plan := &Plan{Kind: KindUninstall, PackName: pack, Scope: scope, LockPath: LockPath(scope, env)}
-	lock, err := lockfile.Load(plan.LockPath)
+	lock, base, err := lockfile.LoadBase(plan.LockPath)
 	if err != nil {
 		return nil, err
 	}
+	plan.LockBase = base
 	want := map[string]bool{}
 	for _, a := range agents {
 		want[a] = true

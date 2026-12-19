@@ -59,6 +59,7 @@ Flags de `install` e `uninstall`:
 | `--scope user\|project` | `~` (padrão) ou o diretório atual |
 | `--dry-run` | só mostra o plano |
 | `--yes` | aplica sem perguntar |
+| `--lock-timeout 60s` | quanto esperar enquanto outro processo do station altera o mesmo escopo: uma duração, `0` (falha na hora) ou `none` (espera para sempre). Padrão: para sempre num terminal; `60s` sem terminal ou com `--yes` |
 
 Exemplo de plano, com `ATLANA_LANG=pt-BR` (ou um locale `pt_*`); sem isso, as mensagens saem em inglês:
 

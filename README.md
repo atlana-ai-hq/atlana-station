@@ -59,6 +59,7 @@ station uninstall hello                # remove exactly what the lock recorded
 | `--scope user\|project` | `~` (default) or the current directory |
 | `--dry-run` | only show the plan |
 | `--yes` | apply without asking |
+| `--lock-timeout 60s` | how long to wait while another station process changes the same scope: a duration, `0` (fail at once) or `none` (wait forever). Default: forever in a terminal; `60s` without one or with `--yes` |
 
 Example plan (set `ATLANA_LANG=pt-BR` for messages in Portuguese):
 

@@ -3,6 +3,8 @@
 package lockfile
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,9 @@ import (
 
 // FileName is the lockfile's name.
 const FileName = "atlana.lock"
+
+// guardName is the file station processes lock while one of them changes the scope.
+const guardName = ".atlana.lock.lck"
 
 // SchemaVersion is the version of the lockfile format.
 const SchemaVersion = 1
@@ -70,23 +75,34 @@ func UserPath(home, xdgConfigHome string) string {
 // ProjectPath returns the project lockfile.
 func ProjectPath(workDir string) string { return filepath.Join(workDir, FileName) }
 
+// GuardPath returns the file to lock before changing the lockfile at path.
+func GuardPath(path string) string { return filepath.Join(filepath.Dir(path), guardName) }
+
 // Load reads the lockfile; if it doesn't exist, it returns an empty lock.
 func Load(path string) (*Lock, error) {
+	l, _, err := LoadBase(path)
+	return l, err
+}
+
+// LoadBase is Load plus the SHA256 of the bytes it read ("" if there's no
+// lockfile), which tells later whether the lockfile changed.
+func LoadBase(path string) (*Lock, string, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return &Lock{Version: SchemaVersion}, nil
+		return &Lock{Version: SchemaVersion}, "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	l := &Lock{}
 	if err := json.Unmarshal(raw, l); err != nil {
-		return nil, fmt.Errorf("%s corrompido: %w", path, err)
+		return nil, "", fmt.Errorf("%s corrompido: %w", path, err)
 	}
 	if l.Version != SchemaVersion {
-		return nil, i18n.Errorf("%s: unsupported lockfile version %d (expected %d)", path, l.Version, SchemaVersion)
+		return nil, "", i18n.Errorf("%s: unsupported lockfile version %d (expected %d)", path, l.Version, SchemaVersion)
 	}
-	return l, nil
+	sum := sha256.Sum256(raw)
+	return l, hex.EncodeToString(sum[:]), nil
 }
 
 // Find returns the entry with the key, if any.

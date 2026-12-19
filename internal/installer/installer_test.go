@@ -144,6 +144,31 @@ func TestUpdateOwnedFile(t *testing.T) {
 	}
 }
 
+func TestPlansRecordLockBase(t *testing.T) {
+	f := setup(t, "alpha")
+	p := f.plan(t, "cursor")
+	if p.LockBase != "" {
+		t.Fatalf("without a lockfile LockBase must be empty, got %q", p.LockBase)
+	}
+	if err := Apply(p, now); err != nil {
+		t.Fatal(err)
+	}
+	want, err := hashFile(p.LockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.plan(t, "cursor").LockBase; got != want {
+		t.Errorf("install LockBase = %q, want %q", got, want)
+	}
+	un, err := PlanUninstall("demo", nil, adapter.ScopeUser, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if un.LockBase != want {
+		t.Errorf("uninstall LockBase = %q, want %q", un.LockBase, want)
+	}
+}
+
 func TestConflictWithUserFile(t *testing.T) {
 	f := setup(t, "alpha")
 	userFile := filepath.Join(f.env.Home, ".claude", "skills", "alpha", "SKILL.md")

@@ -24,7 +24,7 @@ Failure matrix. "Closed by" refers to the steps in [Build order](#build-order).
 
 ## Decision
 
-The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`, the new `PlanRepair`) never writes, and only `installer.Apply` writes. `--dry-run`, `status`, `doctor` and `station mcp` take no locks and create no files.
+The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`, the new `PlanRepair`) never writes, and only `installer.Apply` writes. `--dry-run`, `status` and `doctor` take no locks and create no files. `station mcp` takes only the cache lock, only while it fetches, and never the scope lock.
 
 ### 1. Per-scope exclusive lock
 
@@ -75,7 +75,7 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 - **Pending file.** `.atlana.lock.pending` has mode 0600 and holds hashes only: no file contents, secrets, env values or URLs with credentials.
   - It's written and fsynced after prepare and before the first rename.
   - It's deleted only after `Save`, the directory fsync and the temp cleanup. The unlink is fsynced too.
-- **If a pending file exists:** `install`, `uninstall` and `update` refuse with `ErrPendingChange` and point to `station repair`. `list` and `status` only warn.
+- **If a pending file exists:** `install` and `uninstall` refuse with `ErrPendingChange` and point to `station repair`. `status` only warns.
 - **Roll-forward table**, per path in the pending file:
 
   | Current state on disk | Result |
@@ -130,11 +130,11 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 ## Schema
 
 - **`atlana.lock`:** no change. `SchemaVersion` stays 1, and `.bak` is a byte copy.
-- **`.atlana.lock.pending` v1:** schema in [`docs/schema/pending-v1.json`](../schema/pending-v1.json). It's decoded strictly (`DisallowUnknownFields`), and `version != 1` is `ErrCorruptPending`.
+- **`.atlana.lock.pending` v1:** schema in [`spec/schemas/pending-v1.json`](../../spec/schemas/pending-v1.json). It's decoded strictly (`DisallowUnknownFields`), and `version != 1` is `ErrCorruptPending`. `pack` may be empty, because a repair covers a whole scope.
 
   ```text
   {version: 1, pid: int, startedAt: RFC3339,
-   kind: "install|uninstall|repair", pack: "name@version", scope: "user|project",
+   kind: "install|uninstall|repair", pack: "name@version|''", scope: "user|project",
    lockBase: "sha256|''", created: [path], tempDirs: [dir],
    actions: [{path, key, op, before, after}]}
   ```
@@ -158,7 +158,8 @@ The rows below document the plan. Each code step adds its own rows in the same P
 | `timed out waiting for the lock on %s (held by pid %d)` | `tempo esgotado aguardando o lock de %s (mantido pelo pid %d)` |
 | `another station process (pid %d) is changing %s; try again later` | `outro processo do station (pid %d) está alterando %s; tente de novo mais tarde` |
 | `another station process is changing this scope; try again later` (`ErrBusy`) | `outro processo do station está alterando este escopo; tente de novo mais tarde` |
-| `can't lock %s on this filesystem (%v); going on without it` | `não dá para travar %s neste sistema de arquivos (%v); seguindo sem o lock` |
+| `file locking isn't supported on %s; concurrent runs aren't protected` | `%s não suporta lock de arquivos; execuções simultâneas não ficam protegidas` |
+| `%s isn't a regular file; remove it and run again` | `%s não é um arquivo comum; remova-o e rode de novo` |
 
 **`pt_br_lockfile.go`**
 
@@ -215,25 +216,25 @@ The help text is one catalog key, so the English and pt-BR versions change toget
 - the command line `repair [--scope user|project] [--dry-run] [--yes]`;
 - the flag line `--lock-timeout 60s` ("how long to wait for another station process; 0 fails at once, none waits forever" / "quanto esperar por outro processo do station; 0 falha na hora, none espera para sempre").
 
-**Pending decision:** the wording of the `repair` help line. The candidate is "finish an interrupted install/uninstall" / "conclui um install/uninstall interrompido", because repair only rolls forward and never undoes anything.
+The `repair` help line reads "finish an interrupted install/uninstall" / "conclui um install/uninstall interrompido", because repair only rolls forward and never undoes anything.
 
 ## Build order
 
 Each step is its own PR. The ADR moves to "accepted" only when step 5 passes.
 
 1. **Docs** (this ADR, spec, pending schema, AGENTS.md).
-   - [ ] ADR, `spec/README.md` + `spec/README.pt-BR.md` §6/§11/§14, `docs/schema/pending-v1.json`, AGENTS.md rules.
+   - [ ] ADR, `spec/README.md` + `spec/README.pt-BR.md` §6/§11/§14, `spec/schemas/pending-v1.json`, AGENTS.md rules.
    - [ ] No Go code, catalog or test changes.
 2. **Locking.**
    - [ ] `internal/flock` (Unix `Flock`, Windows `LockFileEx`), no new dependency.
    - [ ] The scope lock wraps plan → prompt → `Save`; the cache lock comes first; a catalogue lock is released after reading.
    - [ ] `--lock-timeout` follows the TTY / `--yes` / `0` / `none` rules; `ErrBusy`.
-   - [ ] `Plan.LockBase` → `ErrStaleLock`.
-   - [ ] `--dry-run`, `status`, `doctor` and MCP create no files and take no locks (tested).
+   - [ ] `Plan.LockBase` is recorded (step 3 checks it).
+   - [ ] `--dry-run`, `status` and `doctor` create no files and take no locks; MCP takes only the cache lock while it fetches (tested).
 3. **Apply re-checks.**
    - [ ] `Action.Base` for files, checked against every destination.
    - [ ] The hash of every `OpRemove` and the owners against the fresh lock are checked.
-   - [ ] `LockBase` is checked; `ErrSourceChanged` is returned when a pack file's hash differs during the copy.
+   - [ ] `LockBase` is checked → `ErrStaleLock`; `ErrSourceChanged` is returned when a pack file's hash differs during the copy.
    - [ ] A mismatch writes nothing (tested by editing between the plan and Apply).
 4. **Durability + recovery, as ONE release.**
    - [ ] fsync sequence (file, rename, dir per phase; skipped where unsupported).
