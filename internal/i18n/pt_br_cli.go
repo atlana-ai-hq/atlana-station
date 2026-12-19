@@ -23,6 +23,7 @@ func init() {
 		"can't install %s: %w":                                                                     "não dá para instalar %s: %w",
 		"%w: use `atlana uninstall <pack-name> [flags]`":                                           "%w: use `atlana uninstall <nome-do-pack> [flags]`",
 		"no agent detected; use --agent (see `atlana doctor`)":                                     "nenhum agente detectado; use --agent (veja `atlana doctor`)",
+		"tip: add these to .gitignore; they are local state: %s":                                   "dica: adicione ao .gitignore; são estado local: %s",
 		"--dry-run: nothing was changed.":                                                          "--dry-run: nada foi alterado.",
 		"Everything is already up to date.":                                                        "Tudo já está atualizado.",
 		"%w: no interactive terminal; review the plan and run again with --yes (or use --dry-run)": "%w: sem terminal interativo; revise o plano e rode de novo com --yes (ou use --dry-run)",

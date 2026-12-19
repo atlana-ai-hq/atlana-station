@@ -489,7 +489,20 @@ func (a *App) confirmAndApply(plan *installer.Plan, pf planFlags) (bool, error) 
 		fmt.Fprintln(a.Stdout, "\n"+i18n.Sprintf("Done. Lock: %s", plan.LockPath))
 	}
 	printExports(a.Stdout, plan)
+	a.tipIgnore(plan)
 	return true, nil
+}
+
+// tipIgnore says what to keep out of Git in a project, until .gitignore has it.
+func (a *App) tipIgnore(plan *installer.Plan) {
+	const pattern = ".atlana.lock.*" // the process lock, the backup and the pending file
+	dir := filepath.Dir(plan.LockPath)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); plan.Scope != adapter.ScopeProject || err != nil {
+		return
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); !strings.Contains(string(raw), ".atlana.lock.") {
+		fmt.Fprintln(a.Stdout, i18n.Sprintf("tip: add these to .gitignore; they are local state: %s", pattern))
+	}
 }
 
 func (a *App) apply(plan *installer.Plan) error {

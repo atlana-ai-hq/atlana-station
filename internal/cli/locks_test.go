@@ -125,6 +125,7 @@ func TestHelperStation(t *testing.T) {
 		},
 		Now: time.Now,
 	}
+	stopAsTold(app)
 	var args []string
 	if err := json.Unmarshal([]byte(os.Getenv("STATION_TEST_ARGS")), &args); err != nil {
 		t.Fatal(err)
