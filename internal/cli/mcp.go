@@ -25,7 +25,6 @@ func (a *App) runCaptured(args []string) (string, string, int) {
 	sub.Stdout, sub.Stderr = &out, &errb
 	sub.Stdin = strings.NewReader("")
 	sub.Interactive = false
-	sub.inMCP = true
 	code := sub.Run(args)
 	return out.String(), errb.String(), code
 }

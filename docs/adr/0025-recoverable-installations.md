@@ -24,7 +24,7 @@ Failure matrix. "Closed by" refers to the steps in [Build order](#build-order).
 
 ## Decision
 
-The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`, the new `PlanRepair`) never writes, and only `installer.Apply` writes. `status` and `doctor` take no locks and create no files. `--dry-run` never takes the scope lock and leaves the scope untouched; for a remote source it takes the cache lock, from before the fetch until the plan has been computed. `station mcp` takes only the cache lock, only while it fetches, and never the scope lock.
+The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`, the new `PlanRepair`) never writes, and only `installer.Apply` writes. `status` and `doctor` take no locks and create no files. `--dry-run` never takes the scope lock and leaves the scope untouched; for a remote source it takes the cache lock, from before the fetch until the plan has been computed. `station mcp` follows the same rules: its plans are dry-runs, so it takes only the cache lock, until the plan has been computed, and never the scope lock.
 
 ### 1. Per-scope exclusive lock
 
@@ -230,7 +230,7 @@ Each step is its own PR. The ADR moves to "accepted" only when step 5 passes.
    - [ ] The scope lock wraps plan → prompt → `Save`; the cache lock comes first; a catalogue lock is released after reading.
    - [ ] `--lock-timeout` follows the TTY / `--yes` / `0` / `none` rules; `ErrBusy`.
    - [ ] `Plan.LockBase` is recorded (step 3 checks it).
-   - [ ] `status` and `doctor` create no files and take no locks; `--dry-run` takes only the cache lock of a remote source, until the plan has been computed, and leaves the scope untouched; MCP takes only the cache lock while it fetches (tested).
+   - [ ] `status` and `doctor` create no files and take no locks; `--dry-run` and MCP take only the cache lock of a remote source, until the plan has been computed, and leave the scope untouched (tested).
 3. **Apply re-checks.**
    - [ ] `Action.Base` for files, checked against every destination.
    - [ ] The hash of every `OpRemove` and the owners against the fresh lock are checked.

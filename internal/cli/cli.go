@@ -64,8 +64,6 @@ type App struct {
 	Interactive bool
 	// Fetcher fetches remote sources; nil = the user's git, cached in ~/.cache/atlana.
 	Fetcher *source.Fetcher
-	// inMCP marks a command run by an MCP tool: it locks the cache only to fetch.
-	inMCP bool
 }
 
 // ErrUsage marks a usage error (exit 2).
@@ -650,9 +648,6 @@ func (a *App) resolvePack(ref string, lk *locks) (string, string, error) {
 func (a *App) fetch(o source.Origin, lk *locks) (string, string, error) {
 	fmt.Fprintln(a.Stdout, i18n.Sprintf("Fetching %s…", o))
 	res, err := a.lockedFetch(lk)(o)
-	if a.inMCP {
-		lk.releaseRepo()
-	}
 	if err != nil {
 		return "", "", err
 	}

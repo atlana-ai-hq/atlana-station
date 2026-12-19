@@ -516,15 +516,26 @@ func TestReadOnlyCommandsTakeNoLocks(t *testing.T) {
 	}
 	check("installed")
 
-	// None of them waits for the scope; MCP waits only for the cache, while it fetches.
+	// None of them waits for the scope; MCP waits only for the cache and
+	// keeps it locked until the plan has been computed.
 	hold(t, scopeGuard(app))
 	check("scope locked")
 	before := tree(t, app.Env.Home, app.Env.WorkDir)
 	release := hold(t, repo)
 	time.AfterFunc(200*time.Millisecond, release)
 	out.Reset()
+	planLocked := false // at the last read of the environment, which the plan makes
+	app.Env.Getenv = func(k string) string {
+		if k == "XDG_CONFIG_HOME" {
+			planLocked = held(t, repo)
+		}
+		return ""
+	}
 	if code := app.Run(mcp("plan_install", `{"pack":"github:me/packs//hello"}`)); code != 0 {
 		t.Fatal(errb)
+	}
+	if !planLocked {
+		t.Error("MCP must keep the repo locked until the plan has been computed")
 	}
 	if got := out.String(); !strings.Contains(got, "is changing github:me/packs; waiting...") || !strings.Contains(got, "nothing was changed") {
 		t.Errorf("mcp plan_install: %s", got)
