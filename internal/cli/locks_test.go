@@ -173,6 +173,60 @@ func TestTwoProcessesInstallOneAfterTheOther(t *testing.T) {
 	}
 }
 
+// Installs and uninstalls at once end as if they had run one after another.
+func TestManyProcessesEndAsOneAfterTheOther(t *testing.T) {
+	app, _, _ := newApp(t)
+	home := app.Env.Home
+	packs := filepath.Dir(helloPack)
+	if code := app.Run([]string{"install", helloPack, "--agent", "claude,codex", "--yes"}); code != 0 {
+		t.Fatal(code)
+	}
+	release := hold(t, scopeGuard(app))
+	var wait []func()
+	for _, args := range [][]string{
+		{"uninstall", "hello", "--yes"},
+		{"install", filepath.Join(packs, "authoring"), "--agent", "claude", "--yes"},
+		{"install", filepath.Join(packs, "authoring"), "--agent", "codex", "--yes"},
+		{"install", filepath.Join(packs, "atlana-mcp"), "--agent", "claude", "--yes"},
+		{"install", filepath.Join(packs, "atlana-mcp"), "--agent", "codex", "--yes"},
+		{"install", filepath.Join(packs, "atlana-mcp"), "--agent", "cursor", "--yes"},
+	} {
+		cmd, out := station(t, home, args...)
+		waitFor(t, out, "waiting...")
+		wait = append(wait, func() {
+			if err := cmd.Wait(); err != nil {
+				t.Errorf("%v: %v\n%s", args, err, out)
+			}
+		})
+	}
+	release()
+	for _, w := range wait {
+		w()
+	}
+	lock, err := lockfile.Load(installer.LockPath(adapter.ScopeUser, app.Env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, e := range lock.Entries {
+		got[e.Pack+" "+e.Agent] = true
+	}
+	if len(got) != 5 || got["hello claude"] || got["hello codex"] {
+		t.Errorf("want 5 installs and no hello: %v", got)
+	}
+	states, err := installer.Status(app.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range states {
+		for path, state := range s.States {
+			if state != installer.StateOK {
+				t.Errorf("%s: %s", path, state)
+			}
+		}
+	}
+}
+
 func TestCtrlCCancelsTheWait(t *testing.T) {
 	if runtime.GOOS == "windows" || signal.Ignored(os.Interrupt) {
 		t.Skip("can't send an interrupt here")

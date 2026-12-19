@@ -48,6 +48,7 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 - File actions also get `Action.Base`: the destination's hash at plan time, `""` if it was absent.
 - Before anything is written, Apply checks every destination against `Base` (for a file's `OpRemove`, that's its `SHA256`) and every pack file against `Action.SHA256`.
 - The freshly loaded lock must match `LockBase`. The same bytes mean the same owners, so the owners need no separate check.
+- The destinations and the lock are checked once more after the prepare phase, right before the commit. Only an edit in the instant between that check and the rename of that file can still be lost: no file system call compares and replaces at once.
 - On any mismatch it returns `ErrStale`, `ErrSourceChanged` or `ErrStaleLock`, and nothing is written.
 - Pack files are hashed again during the copy, which is part of the prepare phase: a pack file that changes in that short window stops Apply with `ErrSourceChanged`, and nothing is written.
 
@@ -226,7 +227,6 @@ Steps 1–4 and most of step 5 shipped in PR #36; the Windows run came in PR #37
 What the tests don't show:
 
 - a real power loss: truncated temp files are injected, and the fsync calls and their order are checked, but not what a disk keeps;
-- more than two processes installing in one scope at once;
 - hooks on Windows: they're shell scripts, and `validate` refuses a pack with hooks there because Windows has no executable bit.
 
 1. **Docs** (this ADR, spec, pending schema, AGENTS.md).
