@@ -246,7 +246,35 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 			}
 		}
 	}
+	keepSharedFiles(plan, lock)
 	return plan, nil
+}
+
+// keepSharedFiles turns the removal of a file that another lock entry still owns
+// into a note. Entries that drop the file in this same plan (agents that share a
+// skills folder) don't count as owners, so it runs once every module is planned.
+func keepSharedFiles(plan *Plan, lock *lockfile.Lock) {
+	dropping := map[string][]string{}
+	for _, a := range plan.Actions {
+		if a.Op == OpRemove && a.Key == "" {
+			dropping[a.Path] = append(dropping[a.Path], entryKey(plan.PackName, a.Agent, a.Module))
+		}
+	}
+	var acts []Action
+	for _, a := range plan.Actions {
+		if a.Op == OpRemove && a.Key == "" {
+			if others := otherOwners(lock.Owners(a.Path), dropping[a.Path]...); others != "" {
+				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s is also used by %s; kept", a.Agent, a.Path, others))
+				continue
+			}
+		}
+		acts = append(acts, a)
+	}
+	plan.Actions = acts
+}
+
+func entryKey(pack, agent string, module manifest.Module) string {
+	return lockfile.Entry{Pack: pack, Agent: agent, Module: string(module)}.Key()
 }
 
 func planSkills(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Adapter, scope adapter.Scope, env adapter.Env) error {
@@ -449,13 +477,16 @@ func planMCP(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Adapt
 			continue
 		}
 		cur, exists := doc.Hash(k.Name)
+		others := otherOwners(lock.KeyOwners(k.Path, k.Name), prev.Key())
 		switch {
 		case !exists:
-		case cur == k.SHA256:
+		case cur != k.SHA256:
+			plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q left the pack but was edited; kept", ad.ID(), k.Name))
+		case others != "":
+			plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q is also used by %s; kept", ad.ID(), k.Name, others))
+		default:
 			doc.Delete(k.Name)
 			acts = append(acts, Action{Op: OpRemove, Agent: ad.ID(), Module: manifest.ModuleMCP, Path: cfg.Path, Key: k.Name, SHA256: cur, Base: base})
-		default:
-			plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q left the pack but was edited; kept", ad.ID(), k.Name))
 		}
 	}
 	content := doc.Bytes()
@@ -1129,11 +1160,12 @@ func providedBy(req InstallRequest, lock *lockfile.Lock, id string, m manifest.M
 	return ok
 }
 
-// otherOwners describes the other owners of a file or key ("pack x (agent y)").
-func otherOwners(owners []string, self string) string {
+// otherOwners describes the owners of a file or key that aren't in self
+// ("pack x (agent y)"); "" if there are none.
+func otherOwners(owners []string, self ...string) string {
 	var out []string
 	for _, o := range owners {
-		if o == self {
+		if slices.Contains(self, o) {
 			continue
 		}
 		parts := strings.SplitN(o, "|", 3)
