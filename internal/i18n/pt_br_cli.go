@@ -52,6 +52,7 @@ func init() {
 		"%s → %s (%s) saved to %s":                                                                          "%s → %s (%s) salvo em %s",
 		"%q is not in the registry":                                                                         "%q não está no registry",
 		"%s removed from the registry":                                                                      "%s removido do registry",
+		"invalid --lock-timeout %q: use a duration like 30s, 0 or \"none\"":                                 "--lock-timeout inválido %q: use uma duração como 30s, 0 ou \"none\"",
 		"the scan found content that can't be made public":                                                  "o scan achou conteúdo que não pode ir para o público",
 		"%w: use `atlana scan [path] [--show]`":                                                             "%w: use `atlana scan [caminho] [--show]`",
 		"warning: no private names configured (%s or %s); only private packs are checked.":                  "aviso: nenhum nome privado configurado (%s ou %s); só os packs privados são checados.",

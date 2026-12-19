@@ -15,6 +15,8 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 - `internal/adapter/`: one adapter per agent (`Detect`, `Supports`, `SkillsRoot`). Everything that comes from the system goes through `adapter.Env`.
 - `internal/installer/`: the planner (`PlanInstall`, `PlanUninstall`), `Apply` and `Status`.
 - `internal/lockfile/`: the `atlana.lock` format, reading and writing.
+- `internal/flock/`: the exclusive lock between station processes (scope and source cache, ADR 0025).
+- `spec/schemas/`: the JSON Schemas, including the one of a local state file that isn't part of the pack format (`pending-v1.json`, ADR 0025).
 - `internal/configmerge/`: non-destructive merge of agent configs (JSON, TOML and array items).
 - `internal/mcpserver/`: `atlana mcp`, a read-only MCP server over stdio that runs CLI commands (plans only, never applies).
 - `internal/hookrun/`: the dispatcher agents call from hooks (`atlana hook dispatch`).
@@ -26,7 +28,6 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 - `docs/`: authoring, migration and release guides (`docs/authoring.md`, `docs/migration.md`, `docs/release.md`). The authoring and migration guides, the spec and the README also have `*.pt-BR.md` copies.
 - `packs/`: example packs; all of them must pass `atlana validate`.
 - `docs/adr/`: architecture decisions.
-- `docs/schema/`: schemas of local state files that aren't part of the pack format (e.g. `pending-v1.json`, ADR 0025).
 
 ## Commands
 
@@ -41,9 +42,10 @@ go run ./cmd/station scan .         # private names from ~/.config/atlana/privat
 
 ## Rules
 
-- Computing a plan **never** writes to disk. Only `installer.Apply` writes. (Fetching a remote source writes only to the `~/.cache/atlana` cache, before the plan.) This covers every `Plan*` function, including `PlanRepair`.
+- Computing a plan **never** writes to disk. Only `installer.Apply` writes. (Two exceptions, both before the plan: fetching a remote source writes only to the `~/.cache/atlana` cache, and the CLI creates the lock files, `.atlana.lock.lck` next to `atlana.lock` and `<repo>.lck` in the cache. Lock files hold only a PID, no install state.) This covers every `Plan*` function, including `PlanRepair`.
 - `station repair` runs only through `installer.Apply`: `PlanRepair` builds a `KindRepair` plan, and the CLI shows it and applies it like any other plan (ADR 0025).
-- `--dry-run`, `status`, `doctor` and `station mcp` take no locks (`.atlana.lock.lck`, cache `.lck`) and create no files: no lock, backup, pending or temp files.
+- `status` and `doctor` take no locks (`.atlana.lock.lck`, cache `.lck`) and create no files: no lock, backup, pending or temp files. `--dry-run` creates none in the scope and never takes the scope lock; for a remote source it takes the cache lock, from before the fetch until the plan has been computed. `station mcp` follows the same rules: its plans are dry-runs, so it takes only the cache lock, until the plan has been computed, and never the scope lock.
+- Locks are always taken cache first, then scope. Never take a cache lock while holding a scope lock.
 - Never overwrite or delete a file that isn't in the lock with the same hash.
 - Tests must not touch the real HOME: use `adapter.Env` with `t.TempDir()` and a fake `LookPath`.
 - Changed the format? Update `spec/README.md`, the schema and the tests together, plus a new ADR if it's a relevant decision. Keep `spec/README.pt-BR.md` in sync.

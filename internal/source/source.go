@@ -160,6 +160,12 @@ func (f Fetcher) Access(o Origin) error {
 	return i18n.Errorf("%s: no access: %s", o.RepoID(), strings.Join(errs, "; "))
 }
 
+// LockPath is the lock file of o's repo in the cache. Whoever calls Fetch holds
+// it, and keeps it while reading the checkout: another Fetch would change it.
+func (f Fetcher) LockPath(o Origin) string {
+	return filepath.Join(f.CacheDir, "github", o.Owner, o.Repo+".lck")
+}
+
 // Fetch clones (or updates) the repo in the cache and checks out the requested ref.
 func (f Fetcher) Fetch(o Origin) (Result, error) {
 	if f.CacheDir == "" {

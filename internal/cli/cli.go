@@ -106,6 +106,8 @@ install/uninstall flags:
   --scope user|project          where to install (default: user)
   --dry-run                     only show the plan
   --yes                         apply without asking (CI)
+  --lock-timeout 60s            how long to wait for another station process;
+                                0 fails at once, none waits forever
 
 Catalogues: github:atlana-ai-hq/constellations, or the comma-separated list in
 ATLANA_CONSTELLATIONS (for example a private team catalogue first).
@@ -269,6 +271,8 @@ type planFlags struct {
 	scope  string
 	dryRun bool
 	yes    bool
+	// lockTimeout is --lock-timeout as typed; nil = not given.
+	lockTimeout *string
 }
 
 // parseInterspersed accepts flags before or after the positional argument.
@@ -296,6 +300,7 @@ func newPlanFlagSet(name string, pf *planFlags, withOnly bool) *flag.FlagSet {
 	fs.StringVar(&pf.scope, "scope", "user", "user or project")
 	fs.BoolVar(&pf.dryRun, "dry-run", false, "only show the plan")
 	fs.BoolVar(&pf.yes, "yes", false, "apply without asking")
+	lockTimeoutFlag(fs, pf)
 	return fs
 }
 
@@ -335,7 +340,13 @@ func (a *App) install(args []string) error {
 		return err
 	}
 
-	dir, origin, err := a.resolvePack(pos[0])
+	// Cache first, then scope; both are kept until the lock is saved.
+	lk, err := a.newLocks(pf)
+	if err != nil {
+		return err
+	}
+	defer lk.release()
+	dir, origin, err := a.resolvePack(pos[0], lk)
 	if err != nil {
 		return err
 	}
@@ -349,11 +360,17 @@ func (a *App) install(args []string) error {
 		return i18n.Errorf("can't install %s: %w", pos[0], err)
 	}
 
+	if err := lk.lockScope(installer.LockPath(scope, a.Env)); err != nil {
+		return err
+	}
 	plan, err := installer.PlanInstall(installer.InstallRequest{
 		Pack: pack, Agents: agents, Modules: modules, Scope: scope, Env: a.Env, Origin: origin,
 	})
 	if err != nil {
 		return err
+	}
+	if pf.dryRun {
+		lk.release() // the checkout has been read and nothing will be applied
 	}
 	return a.confirmAndApply(plan, pf)
 }
@@ -376,6 +393,14 @@ func (a *App) uninstall(args []string) error {
 		if _, err := adapter.Get(id); err != nil {
 			return fmt.Errorf("%w: %v", ErrUsage, err)
 		}
+	}
+	lk, err := a.newLocks(pf)
+	if err != nil {
+		return err
+	}
+	defer lk.release()
+	if err := lk.lockScope(installer.LockPath(scope, a.Env)); err != nil {
+		return err
 	}
 	plan, err := installer.PlanUninstall(pos[0], agents, scope, a.Env)
 	if err != nil {
@@ -587,14 +612,14 @@ func (a *App) hook(args []string) int {
 }
 
 // resolvePack returns the pack's local directory and the source for the lock ("" = local).
-// Order: github:… source, local path, registry name.
-func (a *App) resolvePack(ref string) (string, string, error) {
+// Order: github:… source, local path, registry name. A fetched repo stays locked in lk.
+func (a *App) resolvePack(ref string, lk *locks) (string, string, error) {
 	if source.IsOrigin(ref) {
 		o, err := source.Parse(ref)
 		if err != nil {
 			return "", "", fmt.Errorf("%w: %v", ErrUsage, err)
 		}
-		return a.fetch(o)
+		return a.fetch(o, lk)
 	}
 	dir := ref
 	if !filepath.IsAbs(dir) {
@@ -613,17 +638,16 @@ func (a *App) resolvePack(ref string) (string, string, error) {
 	}
 	if !ok {
 		if !strings.Contains(ref, "//") {
-			return a.resolveConstellation(ref)
+			return a.resolveConstellation(ref, lk)
 		}
 		return "", "", i18n.Errorf("%q is not a directory, a github: source or a registry name (see `atlana registry list`)", ref)
 	}
-	return a.fetch(o)
+	return a.fetch(o, lk)
 }
 
-func (a *App) fetch(o source.Origin) (string, string, error) {
-	f := a.fetcher()
+func (a *App) fetch(o source.Origin, lk *locks) (string, string, error) {
 	fmt.Fprintln(a.Stdout, i18n.Sprintf("Fetching %s…", o))
-	res, err := f.Fetch(o)
+	res, err := a.lockedFetch(lk)(o)
 	if err != nil {
 		return "", "", err
 	}
@@ -855,7 +879,12 @@ func (a *App) build(args []string) error {
 		}
 		modules = append(modules, mod)
 	}
-	dir, _, err := a.resolvePack(pos[0])
+	lk, err := a.newLocks(planFlags{})
+	if err != nil {
+		return err
+	}
+	defer lk.release()
+	dir, _, err := a.resolvePack(pos[0], lk)
 	if err != nil {
 		return err
 	}
