@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/logo.png" alt="Logo do Atlana" width="128" height="128"></p>
+<p align="center"><img src="docs/assets/readme-logo.png" alt="Atlana Station" width="96" height="96"></p>
 
 <h1 align="center">Atlana Station</h1>
 <p align="center"><sub>Parte do <a href="https://github.com/atlana-ai-hq"><img src="https://raw.githubusercontent.com/atlana-ai-hq/.github/main/brand/favicon.svg" width="14" height="14" alt=""> Atlana</a></sub></p>
@@ -48,9 +48,12 @@ station install packs/hello --only skills --agent cursor,claude
 
 station status                         # o que está instalado e se alguém editou
 station uninstall hello                # remove exatamente o que o lock registrou
+station repair                         # conclui um install/uninstall interrompido
 ```
 
-Flags de `install` e `uninstall`:
+Se um install ou uninstall for morto no meio, ou o `atlana.lock` corromper, o `status` avisa e os comandos que gravam se recusam até você rodar `station repair` (com `--scope project` num projeto). Ele mostra o plano antes, só conclui o que foi começado e nunca sobrescreve suas edições: avisa quais são e sai com código 3. Num projeto, adicione `.atlana.lock.*` ao `.gitignore`; esses arquivos são estado local ([ADR 0025](docs/adr/0025-recoverable-installations.md)).
+
+Flags de `install` e `uninstall` (`repair` aceita `--scope`, `--dry-run`, `--yes` e `--lock-timeout`):
 
 | Flag | O que faz |
 |---|---|
@@ -59,6 +62,7 @@ Flags de `install` e `uninstall`:
 | `--scope user\|project` | `~` (padrão) ou o diretório atual |
 | `--dry-run` | só mostra o plano |
 | `--yes` | aplica sem perguntar |
+| `--lock-timeout 60s` | quanto esperar enquanto outro processo do station altera o mesmo escopo: uma duração, `0` (falha na hora) ou `none` (espera para sempre). Padrão: para sempre num terminal; `60s` sem terminal ou com `--yes` |
 
 Exemplo de plano, com `ATLANA_LANG=pt-BR` (ou um locale `pt_*`); sem isso, as mensagens saem em inglês:
 

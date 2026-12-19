@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/logo.png" alt="Atlana logo" width="128" height="128"></p>
+<p align="center"><img src="docs/assets/readme-logo.png" alt="Atlana Station" width="96" height="96"></p>
 
 <h1 align="center">Atlana Station</h1>
 <p align="center"><sub>Part of <a href="https://github.com/atlana-ai-hq"><img src="https://raw.githubusercontent.com/atlana-ai-hq/.github/main/brand/favicon.svg" width="14" height="14" alt=""> Atlana</a></sub></p>
@@ -48,9 +48,12 @@ station install packs/hello --only skills --agent cursor,claude
 
 station status                         # what is installed and whether someone edited it
 station uninstall hello                # remove exactly what the lock recorded
+station repair                         # finish an interrupted install/uninstall
 ```
 
-`install` and `uninstall` flags:
+If an install or uninstall is killed halfway, or `atlana.lock` gets corrupted, `status` warns and the commands that write refuse until you run `station repair` (with `--scope project` for a project). It shows its plan first, only finishes what was started, and never overwrites your edits: it reports them and exits 3. In a project, add `.atlana.lock.*` to `.gitignore`; those files are local state ([ADR 0025](docs/adr/0025-recoverable-installations.md)).
+
+`install` and `uninstall` flags (`repair` takes `--scope`, `--dry-run`, `--yes` and `--lock-timeout`):
 
 | Flag | What it does |
 |---|---|
@@ -59,6 +62,7 @@ station uninstall hello                # remove exactly what the lock recorded
 | `--scope user\|project` | `~` (default) or the current directory |
 | `--dry-run` | only show the plan |
 | `--yes` | apply without asking |
+| `--lock-timeout 60s` | how long to wait while another station process changes the same scope: a duration, `0` (fail at once) or `none` (wait forever). Default: forever in a terminal; `60s` without one or with `--yes` |
 
 Example plan (set `ATLANA_LANG=pt-BR` for messages in Portuguese):
 

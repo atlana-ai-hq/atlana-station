@@ -147,6 +147,19 @@ func (d *jsonDoc) Set(name string, v map[string]any) error {
 	return nil
 }
 
+func (d *jsonDoc) CopyFrom(src Doc, name string) error {
+	s, ok := src.(*jsonDoc)
+	if !ok {
+		return errNotFound
+	}
+	v, ok := s.servers.vals[name]
+	if !ok {
+		return errNotFound
+	}
+	d.servers.set(name, v)
+	return nil
+}
+
 func (d *jsonDoc) Delete(name string) { d.servers.delete(name); d.deleted = true }
 
 func (d *jsonDoc) Bytes() []byte {

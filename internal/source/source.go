@@ -8,14 +8,18 @@ package source
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/atlana-ai-hq/atlana-station/internal/durable"
 	"github.com/atlana-ai-hq/atlana-station/internal/i18n"
 )
 
@@ -77,6 +81,10 @@ type Fetcher struct {
 	// UseGH turns on `gh auth git-credential` as a credential helper.
 	UseGH   bool
 	Timeout time.Duration
+	// Context stops git when it ends; nil = never.
+	Context context.Context
+	// Log gets warnings; nil = nowhere.
+	Log io.Writer
 }
 
 // DefaultURLs tries HTTPS (public, credential helper or gh) and then SSH.
@@ -112,7 +120,7 @@ func (f Fetcher) git(dir string, args ...string) (string, error) {
 	if timeout == 0 {
 		timeout = 2 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(f.context(), timeout)
 	defer cancel()
 	var full []string
 	if f.UseGH {
@@ -140,6 +148,13 @@ func (f Fetcher) git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
+func (f Fetcher) context() context.Context {
+	if f.Context != nil {
+		return f.Context
+	}
+	return context.Background()
+}
+
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
@@ -160,40 +175,37 @@ func (f Fetcher) Access(o Origin) error {
 	return i18n.Errorf("%s: no access: %s", o.RepoID(), strings.Join(errs, "; "))
 }
 
+// LockPath is the lock file of o's repo in the cache. Whoever calls Fetch holds
+// it, and keeps it while reading the checkout: another Fetch would change it.
+func (f Fetcher) LockPath(o Origin) string {
+	return filepath.Join(f.CacheDir, "github", o.Owner, o.Repo+".lck")
+}
+
 // Fetch clones (or updates) the repo in the cache and checks out the requested ref.
 func (f Fetcher) Fetch(o Origin) (Result, error) {
 	if f.CacheDir == "" {
 		return Result{}, i18n.New("empty cache directory")
 	}
 	dir := filepath.Join(f.CacheDir, "github", o.Owner, o.Repo)
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+	f.removeTemps(dir)
+	fresh := !f.healthy(dir)
+	if fresh {
+		if err := f.clone(o, dir); err != nil {
 			return Result{}, err
-		}
-		var errs []string
-		cloned := false
-		for _, u := range f.urls(o) {
-			os.RemoveAll(dir)
-			if _, err := f.git("", "clone", "--quiet", "--no-checkout", "--", u, dir); err == nil {
-				cloned = true
-				break
-			} else {
-				errs = append(errs, err.Error())
-			}
-		}
-		if !cloned {
-			os.RemoveAll(dir)
-			return Result{}, i18n.Errorf("couldn't clone %s (for private repos, log in with `gh auth login` or set up SSH): %s", o.RepoID(), strings.Join(errs, "; "))
 		}
 	} else if _, err := f.git(dir, "fetch", "--quiet", "--tags", "--force", "origin"); err != nil {
 		return Result{}, i18n.Errorf("couldn't update %s: %w", o.RepoID(), err)
 	}
 
-	commit, err := f.resolve(dir, o.Ref)
-	if err != nil {
-		return Result{}, err
+	commit, err := f.checkout(dir, o.Ref)
+	if errors.Is(err, errCheckout) && !fresh && f.context().Err() == nil {
+		// Objects are missing, or an interrupted git left its index locked.
+		if err := f.clone(o, dir); err != nil {
+			return Result{}, err
+		}
+		commit, err = f.checkout(dir, o.Ref)
 	}
-	if _, err := f.git(dir, "checkout", "--quiet", "--force", "--detach", commit); err != nil {
+	if err != nil {
 		return Result{}, err
 	}
 	pack := dir
@@ -204,6 +216,83 @@ func (f Fetcher) Fetch(o Origin) (Result, error) {
 		return Result{}, i18n.Errorf("%s: the path %q doesn't exist in commit %s", o.RepoID(), o.Path, commit[:12])
 	}
 	return Result{Dir: pack, Commit: commit}, nil
+}
+
+// errCheckout is a commit that is known but can't be checked out.
+var errCheckout = errors.New("checkout")
+
+type checkoutError struct{ error }
+
+func (checkoutError) Is(target error) bool { return target == errCheckout }
+
+func (f Fetcher) checkout(dir, ref string) (string, error) {
+	commit, err := f.resolve(dir, ref)
+	if err != nil {
+		return "", err
+	}
+	if _, err := f.git(dir, "checkout", "--quiet", "--force", "--detach", commit); err != nil {
+		return "", checkoutError{err}
+	}
+	return commit, nil
+}
+
+// healthy says whether dir holds a whole clone. --git-dir keeps git from
+// answering for another repo that contains the cache.
+func (f Fetcher) healthy(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return false
+	}
+	for _, args := range [][]string{{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, {"cat-file", "-e", "HEAD^{tree}"}} {
+		if _, err := f.git(dir, append([]string{"--git-dir=.git"}, args...)...); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// clone puts a new clone of o at dir. It's made in a temp folder and renamed,
+// so dir is never half a clone, and the one there stays if the clone fails.
+func (f Fetcher) clone(o Origin, dir string) error {
+	if _, err := os.Stat(dir); err == nil && f.Log != nil && f.context().Err() == nil {
+		fmt.Fprintln(f.Log, i18n.Sprintf("%s: found a half-finished clone; cloning again", o.RepoID()))
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	tmp := dir + tempMark + strconv.Itoa(os.Getpid())
+	defer os.RemoveAll(tmp)
+	var errs []string
+	for _, u := range f.urls(o) {
+		os.RemoveAll(tmp)
+		if _, err := f.git("", "clone", "--quiet", "--no-checkout", "--", u, tmp); err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		err := os.RemoveAll(dir)
+		if err == nil {
+			err = durable.Rename(tmp, dir)
+		}
+		if err != nil {
+			return i18n.Errorf("couldn't move the clone of %s into the cache: %v", o.RepoID(), err)
+		}
+		return nil
+	}
+	return i18n.Errorf("couldn't clone %s (for private repos, log in with `gh auth login` or set up SSH): %s", o.RepoID(), strings.Join(errs, "; "))
+}
+
+// tempMark and a PID follow the repo's name in the folder of an unfinished clone.
+const tempMark = ".tmp-"
+
+// removeTemps deletes the clones that other runs didn't finish: the repo is
+// locked, so nobody is working on them.
+func (f Fetcher) removeTemps(dir string) {
+	entries, _ := os.ReadDir(filepath.Dir(dir))
+	for _, e := range entries {
+		pid, ok := strings.CutPrefix(e.Name(), filepath.Base(dir)+tempMark)
+		if _, err := strconv.Atoi(pid); ok && err == nil && e.IsDir() {
+			os.RemoveAll(filepath.Join(filepath.Dir(dir), e.Name()))
+		}
+	}
 }
 
 // resolve finds a ref's commit: remote branch, tag or commit; empty = default branch.

@@ -9,6 +9,7 @@ package configmerge
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 
 	"github.com/atlana-ai-hq/atlana-station/internal/i18n"
 )
@@ -29,6 +30,8 @@ type Doc interface {
 	HashOf(name string, v map[string]any) (string, error)
 	Set(name string, v map[string]any) error
 	Delete(name string)
+	// CopyFrom sets name to the value it has in src, another file of the same kind.
+	CopyFrom(src Doc, name string) error
 	Bytes() []byte
 }
 
@@ -42,6 +45,9 @@ func Parse(f Format, raw []byte, section string) (Doc, error) {
 	}
 	return nil, i18n.Errorf("unknown config format %q", f)
 }
+
+// errNotFound is a bug in the caller, which checks Hash before CopyFrom.
+var errNotFound = errors.New("internal error: the item isn't in the source config")
 
 func sum(s string) string {
 	h := sha256.Sum256([]byte(s))
