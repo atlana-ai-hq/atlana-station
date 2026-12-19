@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,7 +72,7 @@ func TestHookEventsAndTools(t *testing.T) {
 
 func TestDispatchCommandQuoting(t *testing.T) {
 	got := DispatchCommand("/opt/my bin/atlana", "claude", "pre_tool", "/h/it's/hooks/claude")
-	want := `'/opt/my bin/atlana' hook dispatch --agent claude --event pre_tool --dir '/h/it'\''s/hooks/claude'`
+	want := `'/opt/my bin/atlana' hook dispatch --agent claude --event pre_tool --dir '` + filepath.FromSlash(`/h/it'\''s/hooks/claude`) + `'`
 	if got != want {
 		t.Fatalf("\n%s\n%s", got, want)
 	}

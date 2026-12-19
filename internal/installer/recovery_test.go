@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -609,7 +610,7 @@ func TestPendingFile(t *testing.T) {
 			t.Errorf("%q is in the pending file", no)
 		}
 	}
-	if st, _ := os.Stat(f.pendingPath()); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(f.pendingPath()); st.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Errorf("mode %v", st.Mode())
 	}
 	lockPath := LockPath(adapter.ScopeProject, f.env)

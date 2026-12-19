@@ -3,6 +3,7 @@ package manifest
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -133,6 +134,20 @@ func TestRulesPathEscape(t *testing.T) {
 	}
 }
 
+func TestSafeRel(t *testing.T) {
+	for p, want := range map[string]bool{
+		"a.md": true, "./run.sh": true, "a/../b.md": true, "..a/b": true,
+		"": false, "..": false, "../a": false, "a/../../b": false, "/a": false, `..\a`: false, `a\b`: false,
+	} {
+		if safeRel(p) != want {
+			t.Errorf("safeRel(%q) = %v", p, !want)
+		}
+	}
+	if runtime.GOOS == "windows" && (safeRel("C:a") || safeRel("C:/a")) {
+		t.Error("a path with a drive isn't inside the pack")
+	}
+}
+
 func TestFind(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "packs", "a", FileName), "x")
@@ -226,6 +241,9 @@ func TestSubagentValidation(t *testing.T) {
 }
 
 func TestHookValidation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	m := validManifest + "  hooks: [guard, bad]\n"
 	dir := newPack(t, m, validSkill)
 	writeFile(t, filepath.Join(dir, "hooks", "guard", "hook.yaml"), "name: guard\nevent: pre_tool\nmatch:\n  tool: [edit, write]\n  path: [\".plan/**\"]\nrun: ./run.sh\nfallback: rule\n")
@@ -262,6 +280,9 @@ func TestHookValidation(t *testing.T) {
 }
 
 func TestTemplateIsValidAndUsesEveryModule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	p, rep, err := Load(filepath.Join("..", "..", "templates", "pack"))
 	if err != nil {
 		t.Fatalf("the template must pass validate: %v %v", err, rep.Issues)

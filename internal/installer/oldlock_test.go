@@ -33,15 +33,15 @@ func TestLockfileFromBeforeRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		key, _ := doc.Hash("drop")
-		write(t, LockPath(adapter.ScopeProject, f.env), strings.NewReplacer("ROOT", filepath.ToSlash(f.env.WorkDir), "PACK", filepath.ToSlash(f.pack.Dir), "FILE", file, "ITEM", key).Replace(`{
+		write(t, LockPath(adapter.ScopeProject, f.env), strings.NewReplacer("ROOT", inJSON(f.env.WorkDir), "PACK", inJSON(f.pack.Dir), "FILE", file, "ITEM", key, "~", inJSON(string(filepath.Separator))).Replace(`{
   "version": 1,
   "entries": [
     {"pack": "demo", "version": "0.0.9", "source": "PACK", "agent": "claude", "module": "mcp", "root": "ROOT", "installedAt": "2026-01-01T00:00:00Z",
-     "files": null, "keys": [{"path": "ROOT/.mcp.json", "name": "drop", "sha256": "ITEM"}]},
-    {"pack": "demo", "version": "0.0.9", "source": "PACK", "agent": "claude", "module": "skills", "root": "ROOT/.claude/skills", "installedAt": "2026-01-01T00:00:00Z",
-     "files": [{"path": "ROOT/.claude/skills/keep/SKILL.md", "sha256": "FILE"}]}
+     "files": null, "keys": [{"path": "ROOT~.mcp.json", "name": "drop", "sha256": "ITEM"}]},
+    {"pack": "demo", "version": "0.0.9", "source": "PACK", "agent": "claude", "module": "skills", "root": "ROOT~.claude~skills", "installedAt": "2026-01-01T00:00:00Z",
+     "files": [{"path": "ROOT~.claude~skills~keep~SKILL.md", "sha256": "FILE"}]}
   ],
-  "created": ["ROOT/.mcp.json"]
+  "created": ["ROOT~.mcp.json"]
 }
 `))
 		return f, skill, cfg

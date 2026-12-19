@@ -45,10 +45,10 @@ func TestRejectsUnknownVersion(t *testing.T) {
 }
 
 func TestUserPath(t *testing.T) {
-	if got := UserPath("/h", ""); got != "/h/.config/atlana/atlana.lock" {
+	if got := UserPath("/h", ""); got != filepath.FromSlash("/h/.config/atlana/atlana.lock") {
 		t.Fatal(got)
 	}
-	if got := UserPath("/h", "/x"); got != "/x/atlana/atlana.lock" {
+	if got := UserPath("/h", "/x"); got != filepath.FromSlash("/x/atlana/atlana.lock") {
 		t.Fatal(got)
 	}
 }
