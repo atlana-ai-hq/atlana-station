@@ -233,7 +233,40 @@ func decodePending(raw []byte, lockPath string, scope adapter.Scope) (*pendingFi
 			return nil, fmt.Errorf("%q is outside the project", path)
 		}
 	}
+	if scope == adapter.ScopeProject {
+		// The names are inside, but a folder on the way can be a link that isn't.
+		dirs := slices.Clone(p.TempDirs)
+		for _, a := range p.Actions {
+			if dir := filepath.Dir(a.Path); !slices.Contains(dirs, dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+		real, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil, err
+		}
+		for _, dir := range dirs {
+			got, err := realDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			if got != real && !strings.HasPrefix(got, strings.TrimSuffix(real, string(filepath.Separator))+string(filepath.Separator)) {
+				return nil, fmt.Errorf("%q is a link to %q, outside the project", dir, got)
+			}
+		}
+	}
 	return p, nil
+}
+
+// realDir resolves the links of dir, or of its closest parent that exists.
+func realDir(dir string) (string, error) {
+	for {
+		got, err := filepath.EvalSymlinks(dir)
+		if !errors.Is(err, fs.ErrNotExist) || dir == filepath.Dir(dir) {
+			return got, err
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // lock is the change to atlana.lock itself, always the last action.

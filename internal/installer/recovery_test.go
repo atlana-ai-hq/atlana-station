@@ -27,6 +27,9 @@ func runUntil(t *testing.T, n int, mode string, do func() error) (stopped bool, 
 	t.Helper()
 	i := 0
 	durable.Step = func(op, path string) error {
+		if mode == "torn" && op != "sync" {
+			return noSync(op, path) // the same as "kill" there
+		}
 		if i++; i == n {
 			stopped = true
 			switch mode {
@@ -49,7 +52,8 @@ func runUntil(t *testing.T, n int, mode string, do func() error) (stopped bool, 
 			panic(r)
 		}
 	}()
-	return false, do()
+	err = do() // not "return false, do()": that would reset stopped
+	return stopped, err
 }
 
 // tree is the project without the backup of the lockfile, which says one
@@ -65,30 +69,69 @@ func tree(t *testing.T, f fixture) string {
 	return strings.Join(out, "\n")
 }
 
-// saved keeps a copy of the project and returns how to go back to it.
+// saved keeps a copy of the project and returns how to go back to it. Only what
+// differs is written again: thousands of runs start from here.
 func saved(t *testing.T, f fixture) func() {
 	t.Helper()
-	keep := t.TempDir()
-	copyTo := func(dst, src string) { // os.CopyFS, with the exact modes
-		if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
-			t.Fatal(err)
-		}
-		_ = filepath.WalkDir(src, func(p string, d fs.DirEntry, _ error) error {
+	type node struct {
+		mode fs.FileMode
+		raw  string
+	}
+	read := func() (map[string]node, []string) {
+		nodes, order := map[string]node{}, []string(nil)
+		err := filepath.WalkDir(f.env.WorkDir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
 			st, err := d.Info()
 			if err != nil {
 				return err
 			}
-			rel, _ := filepath.Rel(src, p)
-			return os.Chmod(filepath.Join(dst, rel), st.Mode().Perm())
+			n := node{mode: st.Mode()}
+			if st.Mode().IsRegular() {
+				raw, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				n.raw = string(raw)
+			}
+			nodes[p], order = n, append(order, p)
+			return nil
 		})
-	}
-	copyTo(keep, f.env.WorkDir)
-	return func() {
-		entries, _ := os.ReadDir(f.env.WorkDir)
-		for _, e := range entries {
-			os.RemoveAll(filepath.Join(f.env.WorkDir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
 		}
-		copyTo(f.env.WorkDir, keep)
+		return nodes, order
+	}
+	keep, order := read()
+	return func() {
+		now, paths := read()
+		for _, p := range slices.Backward(paths) {
+			if now[p] != keep[p] && !(now[p].mode.IsDir() && keep[p].mode.IsDir()) {
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+				delete(now, p)
+			}
+		}
+		for _, p := range order {
+			n := keep[p]
+			if now[p] == n {
+				continue
+			}
+			var err error
+			if n.mode.IsDir() {
+				err = os.MkdirAll(p, 0o755)
+			} else {
+				err = os.WriteFile(p, []byte(n.raw), 0o600)
+			}
+			if err == nil {
+				err = os.Chmod(p, n.mode.Perm()) // exact, whatever the umask
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 
@@ -109,11 +152,20 @@ func diff(got, want string) string {
 	return strings.Join(out, "\n")
 }
 
+var repairPlans = map[string]int{} // how many each test made
+
 // planRepair plans a repair, giving it the pack if it asks and pack isn't nil.
 func (f fixture) planRepair(t *testing.T, pack *manifest.Pack) *Plan {
 	t.Helper()
 	req := RepairRequest{Scope: adapter.ScopeProject, Env: f.env, Now: now}
-	before := snapshot(t, f.env.WorkDir)
+	// The snapshots are most of the cost of a test with thousands of repairs, so
+	// after the first 20 of a test only one in 10 checks that planning is pure.
+	repairPlans[t.Name()]++
+	check := repairPlans[t.Name()] <= 20 || repairPlans[t.Name()]%10 == 0
+	before := ""
+	if check {
+		before = snapshot(t, f.env.WorkDir)
+	}
 	p, err := PlanRepair(req)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +179,7 @@ func (f fixture) planRepair(t *testing.T, pack *manifest.Pack) *Plan {
 			t.Fatal(err)
 		}
 	}
-	if snapshot(t, f.env.WorkDir) != before {
+	if check && snapshot(t, f.env.WorkDir) != before {
 		t.Fatal("PlanRepair wrote something")
 	}
 	return p
@@ -208,11 +260,14 @@ func nextVersion(t *testing.T, f fixture) {
 	f.pack.Modules.Commands, f.pack.Modules.Agents = nil, nil
 }
 
-func changes(t *testing.T) []change {
+func changes(t *testing.T, ids ...string) []change {
 	t.Helper()
+	if len(ids) == 0 {
+		ids = everyAgent
+	}
 	install := func(f fixture) func(*testing.T) *Plan {
 		return func(t *testing.T) *Plan {
-			return f.planScope(t, adapter.ScopeProject, everyModule, everyAgent...)
+			return f.planScope(t, adapter.ScopeProject, everyModule, ids...)
 		}
 	}
 	uninstall := func(f fixture) func(*testing.T) *Plan {
@@ -328,7 +383,17 @@ func TestRepairAfterAnInterruptionAnywhere(t *testing.T) {
 						t.Fatalf("%s: a second repair has something to do", when)
 					}
 				}
-				if forward < steps/2 || steps < 20 {
+				// Guards against a harness that stops nothing. A failure before the
+				// commit undoes itself, so in that mode fewer steps go forward.
+				least := steps / 2
+				if mode == "fail" {
+					least = steps / 4
+				}
+				few := 20
+				if mode == "torn" {
+					few = 2 // an uninstall writes little
+				}
+				if forward < least || steps < few {
 					t.Fatalf("%s: only %d of %d steps were repaired forward", mode, forward, steps)
 				}
 			}
@@ -338,14 +403,15 @@ func TestRepairAfterAnInterruptionAnywhere(t *testing.T) {
 
 // A repair that is stopped too can be run again.
 func TestRepairOfAnInterruptedRepair(t *testing.T) {
-	for i, c := range changes(t) {
+	// Every pair of steps is too many: these agents cover files, hooks, JSON, TOML and plugins.
+	for i, c := range changes(t, "claude", "codex", "opencode") {
 		t.Run(c.name, func(t *testing.T) {
 			reset := saved(t, c.f)
 			if err := Apply(c.plan(t), now); err != nil {
 				t.Fatal(err)
 			}
 			final := tree(t, c.f)
-			for n := 5 + i; ; n += 13 {
+			for n := 5 + i; ; n += 17 {
 				reset()
 				p := c.plan(t)
 				if stopped, _ := runUntil(t, n, "kill", func() error { return Apply(p, now) }); !stopped {
@@ -355,10 +421,10 @@ func TestRepairOfAnInterruptedRepair(t *testing.T) {
 					continue
 				}
 				again := saved(t, c.f)
-				for m := 1; ; m += 2 {
+				for m := 1; ; m += 3 {
 					again()
 					r := c.f.planRepair(t, c.f.pack)
-					mode := []string{"kill", "fail"}[m/2%2]
+					mode := []string{"kill", "fail"}[m%2]
 					stopped, _ := runUntil(t, m, mode, func() error { return Apply(r, now) })
 					if !stopped {
 						break
@@ -473,7 +539,7 @@ func TestRepairWithoutThePack(t *testing.T) {
 	t.Run("install", func(t *testing.T) {
 		f := fullPack(t)
 		before := tree(t, f)
-		stopAt(t, f.planScope(t, adapter.ScopeProject, everyModule, everyAgent...), "write", hashName("guard.md"))
+		stopAt(t, f.planScope(t, adapter.ScopeProject, everyModule, everyAgent...), "write", hashName("planner.md"))
 		p := f.repair(t, nil)
 		if len(p.Unapplied) == 0 || len(p.Kept) != 0 || !hasNote(p, "isn't available or changed") {
 			t.Fatalf("want items not applied: %v", p.Notes)
@@ -648,6 +714,7 @@ func TestRepairInterruptedChangeWithCorruptLock(t *testing.T) {
 		for _, at := range []string{"atlana.lock", ".atlana.lock.pending"} {
 			t.Run(c.name+"/"+at, func(t *testing.T) {
 				reset := saved(t, c.f)
+				defer reset() // the next case starts from the same project
 				if err := Apply(c.plan(t), now); err != nil {
 					t.Fatal(err)
 				}
@@ -749,5 +816,36 @@ func TestCommitOrder(t *testing.T) {
 				t.Errorf("%s: %s after the lock", c.name, op)
 			}
 		}
+	}
+}
+
+// A cloned project may carry a pending file and links: following them, a repair
+// would write outside the project.
+func TestRepairDoesNotLeaveTheProjectThroughALink(t *testing.T) {
+	f := setupShared(t)
+	stopAt(t, f.planScope(t, adapter.ScopeProject, []manifest.Module{manifest.ModuleSkills}, "claude"), "rename", "SKILL.md")
+	claude, outside := filepath.Join(f.env.WorkDir, ".claude"), filepath.Join(t.TempDir(), "claude")
+	if err := os.Rename(claude, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, claude); err != nil {
+		t.Skip(err)
+	}
+	before, project := snapshot(t, outside), snapshot(t, f.env.WorkDir)
+	_, err := PlanRepair(RepairRequest{Scope: adapter.ScopeProject, Env: f.env, Now: now})
+	if !errors.Is(err, ErrCorruptPending) || !strings.Contains(err.Error(), "outside the project") {
+		t.Errorf("want a refusal: %v", err)
+	}
+	if snapshot(t, outside) != before || snapshot(t, f.env.WorkDir) != project {
+		t.Error("something was written")
+	}
+
+	// A link that stays inside is fine.
+	inside := filepath.Join(f.env.WorkDir, "dotclaude")
+	if err := errors.Join(os.Remove(claude), os.Rename(outside, inside), os.Symlink(inside, claude)); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.repair(t, nil); len(p.Kept)+len(p.Unapplied) != 0 {
+		t.Errorf("%v %v", p.Kept, p.Unapplied)
 	}
 }

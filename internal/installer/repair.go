@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -589,6 +590,11 @@ func (r *repairer) correct(state *repair) {
 	}
 }
 
+// incomplete says whether something of the pack can't be applied.
+func (r *repairer) incomplete(pack string) bool {
+	return slices.ContainsFunc(r.items, func(it *item) bool { return it.result == notDone && it.owner.Pack == pack })
+}
+
 // revert gives the items that weren't applied back to the entries that had them.
 func (r *repairer) revert(lock *lockfile.Lock) {
 	entries := map[string]lockfile.Entry{}
@@ -607,12 +613,14 @@ func (r *repairer) revert(lock *lockfile.Lock) {
 		}
 		var back []*item
 		changed := false // something of the entry did change
+		touched := false // the interrupted change had something to do in it
 		for _, it := range r.items {
 			_, inPrev := prev.Hash(it.Path, it.Key)
 			_, inNext := next.Hash(it.Path, it.Key)
 			if !inPrev && !inNext {
 				continue
 			}
+			touched = true
 			if it.result == notDone {
 				back = append(back, it)
 			} else if it.result != conflict {
@@ -620,6 +628,10 @@ func (r *repairer) revert(lock *lockfile.Lock) {
 			}
 		}
 		if len(back) == 0 {
+			// Same files in both versions: it stays at the old one, as the rest of the pack.
+			if cur, _ := lock.Find(id.Pack, id.Agent, id.Module); had && !touched && reflect.DeepEqual(cur, next) && r.incomplete(id.Pack) {
+				lock.Put(prev.Clone())
+			}
 			continue
 		}
 		if !changed {
