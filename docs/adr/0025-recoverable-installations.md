@@ -46,8 +46,10 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 ### 3. Apply re-checks everything before the first write
 
 - File actions also get `Action.Base`: the destination's hash at plan time, `""` if it was absent.
-- Before anything is written, Apply checks every destination against `Base`, every `OpRemove` against its `SHA256`, and the owners against a freshly loaded lock.
-- On any mismatch it returns `ErrStale` or `ErrStaleLock`, and nothing is written.
+- Before anything is written, Apply checks every destination against `Base` (for a file's `OpRemove`, that's its `SHA256`) and every pack file against `Action.SHA256`.
+- The freshly loaded lock must match `LockBase`. The same bytes mean the same owners, so the owners need no separate check.
+- On any mismatch it returns `ErrStale`, `ErrSourceChanged` or `ErrStaleLock`, and nothing is written.
+- Pack files are hashed again during the copy. Until step 4 adds the prepare phase, a pack file that changes in that short window stops Apply with `ErrSourceChanged` before that file is replaced, but earlier writes stay.
 
 ### 4. Prepare, then commit
 
