@@ -48,9 +48,12 @@ station install packs/hello --only skills --agent cursor,claude
 
 station status                         # o que está instalado e se alguém editou
 station uninstall hello                # remove exatamente o que o lock registrou
+station repair                         # conclui um install/uninstall interrompido
 ```
 
-Flags de `install` e `uninstall`:
+Se um install ou uninstall for morto no meio, ou o `atlana.lock` corromper, o `status` avisa e os comandos que gravam se recusam até você rodar `station repair` (com `--scope project` num projeto). Ele mostra o plano antes, só conclui o que foi começado e nunca sobrescreve suas edições: avisa quais são e sai com código 3. Num projeto, adicione `.atlana.lock.*` ao `.gitignore`; esses arquivos são estado local ([ADR 0025](docs/adr/0025-recoverable-installations.md)).
+
+Flags de `install` e `uninstall` (`repair` aceita `--scope`, `--dry-run`, `--yes` e `--lock-timeout`):
 
 | Flag | O que faz |
 |---|---|

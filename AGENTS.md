@@ -13,9 +13,10 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 - `internal/i18n/`: message translation. English is the source text and the catalog key; `pt_br_*.go` holds the Brazilian Portuguese catalog.
 - `internal/manifest/`: loads `atlana.yaml`, validates it against the schema and validates `SKILL.md`.
 - `internal/adapter/`: one adapter per agent (`Detect`, `Supports`, `SkillsRoot`). Everything that comes from the system goes through `adapter.Env`.
-- `internal/installer/`: the planner (`PlanInstall`, `PlanUninstall`), `Apply` and `Status`.
+- `internal/installer/`: the planner (`PlanInstall`, `PlanUninstall`, `PlanRepair`), `Apply` and `Status`.
 - `internal/lockfile/`: the `atlana.lock` format, reading and writing.
 - `internal/flock/`: the exclusive lock between station processes (scope and source cache, ADR 0025).
+- `internal/durable/`: crash-safe file writes (temp file, fsync, rename) and the hook tests use to stop a run at any step.
 - `spec/schemas/`: the JSON Schemas, including the one of a local state file that isn't part of the pack format (`pending-v1.json`, ADR 0025).
 - `internal/configmerge/`: non-destructive merge of agent configs (JSON, TOML and array items).
 - `internal/mcpserver/`: `atlana mcp`, a read-only MCP server over stdio that runs CLI commands (plans only, never applies).

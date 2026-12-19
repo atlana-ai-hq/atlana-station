@@ -49,13 +49,13 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 - Before anything is written, Apply checks every destination against `Base` (for a file's `OpRemove`, that's its `SHA256`) and every pack file against `Action.SHA256`.
 - The freshly loaded lock must match `LockBase`. The same bytes mean the same owners, so the owners need no separate check.
 - On any mismatch it returns `ErrStale`, `ErrSourceChanged` or `ErrStaleLock`, and nothing is written.
-- Pack files are hashed again during the copy. Until step 4 adds the prepare phase, a pack file that changes in that short window stops Apply with `ErrSourceChanged` before that file is replaced, but earlier writes stay.
+- Pack files are hashed again during the copy, which is part of the prepare phase: a pack file that changes in that short window stops Apply with `ErrSourceChanged`, and nothing is written.
 
 ### 4. Prepare, then commit
 
 - **Prepare.** All content goes to temp files first. The prefix is `.atlana-tmp-`, which can't match `.atlana-build.json`. Pack files are hashed during the copy and checked against `Action.SHA256`; a mismatch is `ErrSourceChanged`.
 - **Commit order:**
-  - installs: pack files → configs → lock;
+  - installs: pack files → configs → removals of dropped files → lock;
   - uninstalls: configs → files → lock.
 - `Dispatch` keeps failing open. The write order closes the gap, because an agent config never points at a hook script that isn't there yet (install) or that is already gone (uninstall).
 
@@ -75,7 +75,8 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
 ### 7. Roll forward; no rollback
 
 - **Pending file.** `.atlana.lock.pending` has mode 0600 and holds hashes only: no file contents, secrets, env values or URLs with credentials.
-  - It's written and fsynced after prepare and before the first rename.
+  - It's written and fsynced at the start of prepare, right after the new lockfile is staged and before any other temp file or folder. A kill during prepare can then be repaired too, and its temp files found. An error or Ctrl+C during prepare removes it.
+  - In the project scope, its paths must be inside the project, also after resolving links: a cloned repo could carry a pending file. If a folder is a link that leaves the project, `repair` refuses, and the user has to delete the pending file and install again.
   - It's deleted only after `Save`, the directory fsync and the temp cleanup. The unlink is fsynced too.
 - **If a pending file exists:** `install` and `uninstall` refuse with `ErrPendingChange` and point to `station repair`. `status` only warns.
 - **Roll-forward table**, per path in the pending file:
@@ -88,7 +89,7 @@ The AGENTS.md invariant holds: computing a plan (`PlanInstall`, `PlanUninstall`,
   | differs from both | conflict: never overwritten; ownership of that path or key is dropped |
 
   The lock is then rebuilt from the current lock plus the confirmed `after` states.
-- **Exit codes:** 0 if clean, 3 if there were conflicts.
+- **Exit codes:** 0 if clean, 3 if there were conflicts, 1 if something couldn't be applied because its pack isn't available or changed (the lock then keeps the old version).
 - **`created[]`:** repair keeps `MarkCreated`, and calls `ForgetCreated` if the file was removed. A restore from `.bak` merges `created` from the pending file.
 - **Half clone:**
   - Clones go to `<repo>.tmp-<pid>` and are renamed into place while the cache lock is held.
@@ -170,7 +171,6 @@ The rows below document the plan. Each code step adds its own rows in the same P
 | `%s is corrupted: %v` (replaces `lockfile.go:84`) | `%s corrompido: %v` |
 | `the lockfile is corrupted` (`ErrCorrupt`) | `o lockfile está corrompido` |
 | `%s is empty` | `%s está vazio` |
-| `%s is corrupted; kept the last good backup in %s` | `%s corrompido; o último backup bom ficou em %s` |
 
 **`pt_br_installer.go`**
 
@@ -185,7 +185,6 @@ The rows below document the plan. Each code step adds its own rows in the same P
 | `%s is corrupted; run %s` | `%s corrompido; execute %s` |
 | `Plan: repair (scope %s)` | `Plano: reparar (escopo %s)` |
 | `%s: already applied` | `%s: já aplicado` |
-| `%s: will be applied again` | `%s: vai ser aplicado de novo` |
 | `%s: not applied; the pack at %s isn't available or changed` | `%s: não aplicado; o pack em %s não está disponível ou mudou` |
 | `%s: changed by someone else; kept as it is, and atlana no longer owns it` | `%s: alterado por outra pessoa; mantido como está, e o atlana deixa de ser dono dele` |
 | `restoring the lockfile from %s` | `restaurando o lockfile a partir de %s` |
