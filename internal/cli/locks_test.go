@@ -416,6 +416,66 @@ func TestLockTimeoutMessages(t *testing.T) {
 	}
 }
 
+// writeProbe runs a check on the first write that contains want.
+type writeProbe struct {
+	want  string
+	check func()
+}
+
+func (p *writeProbe) Write(b []byte) (int, error) {
+	if p.check != nil && strings.Contains(string(b), p.want) {
+		p.check()
+		p.check = nil
+	}
+	return len(b), nil
+}
+
+func TestDryRunTakesOnlyTheCacheLock(t *testing.T) {
+	app, out, errb := newApp(t)
+	fakeGitHub(t, app)
+	repo := app.Fetcher.LockPath(source.Origin{Owner: "me", Repo: "packs"})
+	dryRun := []string{"install", "github:me/packs//hello", "--agent", "claude", "--dry-run"}
+
+	// An install of another scope is using the repo: it stops at its prompt.
+	other, _, otherErr := newApp(t)
+	other.Fetcher, other.Interactive = app.Fetcher, true
+	hold(t, scopeGuard(app)) // a dry-run must not wait for the scope
+	before := tree(t, app.Env.Home, app.Env.WorkDir)
+	other.Stdin = &probe{Reader: strings.NewReader("y\n"), check: func() {
+		if code := app.Run(append(dryRun, "--lock-timeout", "0")); code != 1 || !strings.Contains(errb.String(), "is changing github:me/packs; try again later") {
+			t.Errorf("a dry-run must not touch a repo in use: code=%d\n%s%s", code, out, errb)
+		}
+	}}
+	if code := other.Run([]string{"install", "github:me/packs//hello", "--agent", "claude"}); code != 0 {
+		t.Fatalf("code=%d %s", code, otherErr)
+	}
+
+	// It waits for the repo, then keeps it locked while it reads the pack.
+	release := hold(t, repo)
+	time.AfterFunc(200*time.Millisecond, release)
+	errb.Reset()
+	fetched := &writeProbe{want: "Source: ", check: func() {
+		if !held(t, repo) {
+			t.Error("the repo must stay locked until the plan has been computed")
+		}
+	}}
+	planned := &writeProbe{want: "nothing was changed", check: func() {
+		if held(t, repo) {
+			t.Error("the repo must be released once the plan has been computed")
+		}
+	}}
+	app.Stdout = io.MultiWriter(fetched, planned)
+	if code := app.Run(dryRun); code != 0 || !strings.Contains(errb.String(), "is changing github:me/packs; waiting...") {
+		t.Fatalf("code=%d %s", code, errb)
+	}
+	if fetched.check != nil || planned.check != nil {
+		t.Error("the dry-run didn't get to the end")
+	}
+	if after := tree(t, app.Env.Home, app.Env.WorkDir); after != before {
+		t.Errorf("a dry-run changed the scope:\n%s\n→\n%s", before, after)
+	}
+}
+
 func TestReadOnlyCommandsTakeNoLocks(t *testing.T) {
 	app, out, errb := newApp(t, "claude")
 	fakeGitHub(t, app)
@@ -429,7 +489,6 @@ func TestReadOnlyCommandsTakeNoLocks(t *testing.T) {
 		for _, scope := range []string{"user", "project"} {
 			for _, args := range [][]string{
 				{"install", helloPack, "--dry-run", "--scope", scope},
-				{"install", "github:me/packs//hello", "--dry-run", "--scope", scope},
 				{"uninstall", "hello", "--dry-run", "--scope", scope},
 				{"status"},
 				{"doctor"},

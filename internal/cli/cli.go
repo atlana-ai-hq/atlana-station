@@ -371,6 +371,9 @@ func (a *App) install(args []string) error {
 	if err != nil {
 		return err
 	}
+	if pf.dryRun {
+		lk.release() // the checkout has been read and nothing will be applied
+	}
 	return a.confirmAndApply(plan, pf)
 }
 

@@ -24,7 +24,7 @@ var errLockOrder = errors.New("internal error: the cache lock must be taken befo
 // source cache and then one scope, always in that order.
 type locks struct {
 	app     *App
-	dryRun  bool // takes no scope lock and, outside MCP, no cache lock either
+	dryRun  bool // takes no scope lock, only the cache lock of what it fetches
 	timeout time.Duration
 	cache   *flock.Lock
 	scope   *flock.Lock
@@ -37,7 +37,7 @@ func (l *locks) lockRepo(f source.Fetcher, o source.Origin) error {
 		return errLockOrder
 	}
 	l.releaseRepo()
-	if f.CacheDir == "" || (l.dryRun && !l.app.inMCP) {
+	if f.CacheDir == "" {
 		return nil
 	}
 	var err error
