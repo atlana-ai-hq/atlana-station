@@ -85,7 +85,13 @@ type Plan struct {
 	Targets     []Target
 	Notes       []string // skipped items and warnings
 	Conflicts   []string // block Apply
+	// kept are items the pack leaves to their other owners, with the content the
+	// lock proves to be atlana's: Apply passes that proof on to those owners.
+	kept []itemHash
 }
+
+// itemHash is the content of a file (key "") or of an item inside it.
+type itemHash struct{ path, key, sum string }
 
 // Changes counts the actions that touch the disk.
 func (p *Plan) Changes() int {
@@ -162,10 +168,8 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 	modules := req.Modules
 	if !explicit {
 		for _, m := range manifest.AllModules {
-			if len(p.Modules.Items(m)) == 0 {
-				continue
-			}
-			if m == manifest.ModuleHooks {
+			// Modules without items stay in the list: an older version may have had them.
+			if m == manifest.ModuleHooks && len(p.Modules.Items(m)) > 0 {
 				// Hooks run commands on the machine: never installed unless asked for.
 				plan.Notes = append(plan.Notes, i18n.T("the pack has hooks; they are installed only with --only hooks"))
 				continue
@@ -187,6 +191,11 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 			if len(p.Modules.Items(m)) == 0 {
 				if explicit {
 					plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the pack doesn't declare %s", ad.ID(), m))
+				}
+				if e, ok := lock.Find(p.Name, ad.ID(), string(m)); ok {
+					if err := planEmptied(plan, lock, e, req.Scope, req.Env); err != nil {
+						return nil, err
+					}
 				}
 				continue
 			}
@@ -250,21 +259,40 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 	return plan, nil
 }
 
+// planEmptied removes everything an entry owns, because the pack's new version
+// declares nothing for its module. Without actions, Apply deletes the entry.
+func planEmptied(plan *Plan, lock *lockfile.Lock, e lockfile.Entry, scope adapter.Scope, env adapter.Env) error {
+	if err := newFilePlanner(plan, lock, e.Pack, e.Agent, manifest.Module(e.Module), e.Root).finish(); err != nil {
+		return err
+	}
+	return planKeyRemovals(plan, lock, e, []string{e.Key()}, scope, env)
+}
+
 // keepSharedFiles turns the removal of a file that another lock entry still owns
 // into a note. Entries that drop the file in this same plan (agents that share a
 // skills folder) don't count as owners, so it runs once every module is planned.
+// A file that another module of this plan installs isn't removed either.
 func keepSharedFiles(plan *Plan, lock *lockfile.Lock) {
 	dropping := map[string][]string{}
+	installed := map[string]bool{}
 	for _, a := range plan.Actions {
-		if a.Op == OpRemove && a.Key == "" {
+		switch {
+		case a.Key != "":
+		case a.Op == OpRemove:
 			dropping[a.Path] = append(dropping[a.Path], entryKey(plan.PackName, a.Agent, a.Module))
+		default:
+			installed[a.Path] = true
 		}
 	}
 	var acts []Action
 	for _, a := range plan.Actions {
 		if a.Op == OpRemove && a.Key == "" {
+			if installed[a.Path] {
+				continue
+			}
 			if others := otherOwners(lock.Owners(a.Path), dropping[a.Path]...); others != "" {
 				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s is also used by %s; kept", a.Agent, a.Path, others))
+				plan.kept = append(plan.kept, itemHash{a.Path, "", a.SHA256})
 				continue
 			}
 		}
@@ -374,7 +402,9 @@ func planRulesConfig(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapt
 	}
 	prev, _ := lock.Find(p.Name, ad.ID(), string(manifest.ModuleRules))
 	var acts []Action
+	planned := map[string]bool{}
 	if want {
+		planned[entry] = true
 		h, _ := doc.HashOf(entry, nil)
 		a := Action{Agent: ad.ID(), Module: manifest.ModuleRules, Path: cfg.Path, Key: entry, SHA256: h, Base: base, Op: OpUnchanged}
 		if _, ok := doc.Hash(entry); !ok {
@@ -385,15 +415,7 @@ func planRulesConfig(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapt
 		}
 		acts = append(acts, a)
 	}
-	for _, k := range prev.Keys {
-		if want && k.Name == entry {
-			continue
-		}
-		if cur, ok := doc.Hash(k.Name); ok && len(lock.KeyOwners(k.Path, k.Name)) <= 1 {
-			doc.Delete(k.Name)
-			acts = append(acts, Action{Op: OpRemove, Agent: ad.ID(), Module: manifest.ModuleRules, Path: cfg.Path, Key: k.Name, SHA256: cur, Base: base})
-		}
-	}
+	acts = append(acts, dropKeys(plan, lock, doc, prev, []string{prev.Key()}, cfg.Path, base, planned)...)
 	content := doc.Bytes()
 	for i := range acts {
 		acts[i].Content = content
@@ -433,10 +455,10 @@ func planMCP(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Adapt
 	plan.Targets = append(plan.Targets, Target{Agent: ad.ID(), Module: manifest.ModuleMCP, Root: cfg.Path})
 
 	prev, _ := lock.Find(p.Name, ad.ID(), string(manifest.ModuleMCP))
-	owned := map[string]string{}
+	owned := map[string]bool{}
 	for _, k := range prev.Keys {
 		if k.Path == cfg.Path {
-			owned[k.Name] = k.SHA256
+			owned[k.Name] = true
 		}
 	}
 	var acts []Action
@@ -459,7 +481,7 @@ func planMCP(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Adapt
 			a.Op = OpCreate
 		case cur == want:
 			a.Op = OpUnchanged
-		case owned[name] == cur:
+		case owned[name] && lock.Recorded(cfg.Path, name, cur):
 			a.Op = OpUpdate
 		default:
 			plan.Conflicts = append(plan.Conflicts, i18n.Sprintf("%s: the server %q already exists in %s and wasn't installed by atlana (or was edited later)", ad.ID(), name, cfg.Path))
@@ -472,23 +494,7 @@ func planMCP(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Adapt
 		}
 		acts = append(acts, a)
 	}
-	for _, k := range prev.Keys {
-		if k.Path != cfg.Path || planned[k.Name] {
-			continue
-		}
-		cur, exists := doc.Hash(k.Name)
-		others := otherOwners(lock.KeyOwners(k.Path, k.Name), prev.Key())
-		switch {
-		case !exists:
-		case cur != k.SHA256:
-			plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q left the pack but was edited; kept", ad.ID(), k.Name))
-		case others != "":
-			plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q is also used by %s; kept", ad.ID(), k.Name, others))
-		default:
-			doc.Delete(k.Name)
-			acts = append(acts, Action{Op: OpRemove, Agent: ad.ID(), Module: manifest.ModuleMCP, Path: cfg.Path, Key: k.Name, SHA256: cur, Base: base})
-		}
-	}
+	acts = append(acts, dropKeys(plan, lock, doc, prev, []string{prev.Key()}, cfg.Path, base, planned)...)
 	content := doc.Bytes()
 	for i := range acts {
 		acts[i].Content = content
@@ -568,21 +574,22 @@ func openConfig(plan *Plan, path string, open func([]byte) (configmerge.Doc, err
 // filePlanner decides create/update/unchanged/conflict per file and removes what left the pack.
 type filePlanner struct {
 	plan    *Plan
+	lock    *lockfile.Lock
 	agent   string
 	module  manifest.Module
 	prev    lockfile.Entry
-	owned   map[string]string
+	owned   map[string]bool
 	planned map[string]bool
 }
 
 func newFilePlanner(plan *Plan, lock *lockfile.Lock, pack, agent string, module manifest.Module, root string) *filePlanner {
 	plan.Targets = append(plan.Targets, Target{Agent: agent, Module: module, Root: root})
 	prev, _ := lock.Find(pack, agent, string(module))
-	owned := map[string]string{}
+	owned := map[string]bool{}
 	for _, f := range prev.Files {
-		owned[f.Path] = f.SHA256
+		owned[f.Path] = true
 	}
-	return &filePlanner{plan: plan, agent: agent, module: module, prev: prev, owned: owned, planned: map[string]bool{}}
+	return &filePlanner{plan: plan, lock: lock, agent: agent, module: module, prev: prev, owned: owned, planned: map[string]bool{}}
 }
 
 // add classifies the action from the current file at the destination (without writing anything).
@@ -598,7 +605,7 @@ func (fp *filePlanner) add(a Action) error {
 		return err
 	case cur == a.SHA256:
 		a.Op = OpUnchanged
-	case fp.owned[a.Path] == cur:
+	case fp.owned[a.Path] && fp.lock.Recorded(a.Path, "", cur):
 		a.Op = OpUpdate
 	default:
 		fp.plan.Conflicts = append(fp.plan.Conflicts, i18n.Sprintf("%s: %s already exists and wasn't installed by atlana (or was edited later)", fp.agent, a.Path))
@@ -619,7 +626,7 @@ func (fp *filePlanner) finish() error {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
 			return err
-		case cur == f.SHA256:
+		case fp.lock.Recorded(f.Path, "", cur):
 			fp.plan.Actions = append(fp.plan.Actions, Action{Op: OpRemove, Agent: fp.agent, Module: fp.module, Path: f.Path, SHA256: cur, Base: cur})
 		default:
 			fp.plan.Notes = append(fp.plan.Notes, i18n.Sprintf("%s: %s left the pack but was edited; kept", fp.agent, f.Path))
@@ -641,29 +648,36 @@ func PlanUninstall(pack string, agents []string, scope adapter.Scope, env adapte
 	for _, a := range agents {
 		want[a] = true
 	}
+	var leaving []lockfile.Entry
+	var keys []string // entries this plan removes don't keep an item alive
 	for _, e := range lock.Entries {
-		if e.Pack != pack || (len(want) > 0 && !want[e.Agent]) {
-			continue
+		if e.Pack == pack && (len(want) == 0 || want[e.Agent]) {
+			leaving = append(leaving, e)
+			keys = append(keys, e.Key())
 		}
+	}
+	for _, e := range leaving {
 		plan.PackVersion = e.Version
 		plan.Source = e.Source
 		plan.Targets = append(plan.Targets, Target{Agent: e.Agent, Module: manifest.Module(e.Module), Root: e.Root})
 		for _, f := range e.Files {
 			cur, err := hashFile(f.Path)
+			others := otherOwners(lock.Owners(f.Path), keys...)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s no longer exists", e.Agent, f.Path))
 			case err != nil:
 				return nil, err
-			case cur != f.SHA256:
+			case !lock.Recorded(f.Path, "", cur):
 				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s was edited after the install; kept", e.Agent, f.Path))
-			case len(lock.Owners(f.Path)) > 1:
-				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s is also used by %s; kept", e.Agent, f.Path, otherOwners(lock.Owners(f.Path), e.Key())))
+			case others != "":
+				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s is also used by %s; kept", e.Agent, f.Path, others))
+				plan.kept = append(plan.kept, itemHash{f.Path, "", cur})
 			default:
 				plan.Actions = append(plan.Actions, Action{Op: OpRemove, Agent: e.Agent, Module: manifest.Module(e.Module), Path: f.Path, SHA256: cur, Base: cur})
 			}
 		}
-		if err := planKeyRemovals(plan, lock, e, scope, env); err != nil {
+		if err := planKeyRemovals(plan, lock, e, keys, scope, env); err != nil {
 			return nil, err
 		}
 	}
@@ -673,8 +687,9 @@ func PlanUninstall(pack string, agents []string, scope adapter.Scope, env adapte
 	return plan, nil
 }
 
-// planKeyRemovals takes the entry's items out of the configs, if nobody edited them.
-func planKeyRemovals(plan *Plan, lock *lockfile.Lock, e lockfile.Entry, scope adapter.Scope, env adapter.Env) error {
+// planKeyRemovals takes the entry's items out of the configs, if nobody edited
+// them and no entry outside leaving owns them.
+func planKeyRemovals(plan *Plan, lock *lockfile.Lock, e lockfile.Entry, leaving []string, scope adapter.Scope, env adapter.Env) error {
 	if len(e.Keys) == 0 {
 		return nil
 	}
@@ -690,13 +705,11 @@ func planKeyRemovals(plan *Plan, lock *lockfile.Lock, e lockfile.Entry, scope ad
 	if err != nil {
 		return err
 	}
-	byPath := map[string][]lockfile.Key{}
 	var paths []string
 	for _, k := range e.Keys {
-		if _, seen := byPath[k.Path]; !seen {
+		if !slices.Contains(paths, k.Path) {
 			paths = append(paths, k.Path)
 		}
-		byPath[k.Path] = append(byPath[k.Path], k)
 	}
 	for _, path := range paths {
 		doc, base, err := openConfig(plan, path, kc.open)
@@ -704,21 +717,7 @@ func planKeyRemovals(plan *Plan, lock *lockfile.Lock, e lockfile.Entry, scope ad
 			plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("%s: %v", e.Agent, err))
 			continue
 		}
-		var acts []Action
-		for _, k := range byPath[path] {
-			cur, exists := doc.Hash(k.Name)
-			switch {
-			case !exists:
-				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q is no longer in %s", e.Agent, k.Name, path))
-			case cur != k.SHA256:
-				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q in %s was edited after the install; kept", e.Agent, k.Name, path))
-			case len(lock.KeyOwners(path, k.Name)) > 1:
-				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q is also used by %s; kept", e.Agent, k.Name, otherOwners(lock.KeyOwners(path, k.Name), e.Key())))
-			default:
-				doc.Delete(k.Name)
-				acts = append(acts, Action{Op: OpRemove, Agent: e.Agent, Module: manifest.Module(e.Module), Path: path, Key: k.Name, SHA256: cur, Base: base})
-			}
-		}
+		acts := dropKeys(plan, lock, doc, e, leaving, path, base, nil)
 		content := doc.Bytes()
 		for i := range acts {
 			acts[i].Content = content
@@ -726,6 +725,63 @@ func planKeyRemovals(plan *Plan, lock *lockfile.Lock, e lockfile.Entry, scope ad
 		plan.Actions = append(plan.Actions, acts...)
 	}
 	return nil
+}
+
+// dropKeys takes out of doc (the config at path) the entry's items that aren't
+// planned, if nobody edited them and no entry outside leaving owns them.
+func dropKeys(plan *Plan, lock *lockfile.Lock, doc configmerge.Doc, e lockfile.Entry, leaving []string, path, base string, planned map[string]bool) []Action {
+	var acts []Action
+	for _, k := range e.Keys {
+		if k.Path != path || planned[k.Name] {
+			continue
+		}
+		cur, exists := doc.Hash(k.Name)
+		others := otherOwners(lock.KeyOwners(path, k.Name), leaving...)
+		switch {
+		case !exists:
+			if plan.Kind == KindUninstall {
+				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q is no longer in %s", e.Agent, k.Name, path))
+			}
+		case !lock.Recorded(path, k.Name, cur):
+			if plan.Kind == KindUninstall {
+				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q in %s was edited after the install; kept", e.Agent, k.Name, path))
+			} else {
+				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q left the pack but was edited; kept", e.Agent, k.Name))
+			}
+		case others != "":
+			plan.Notes = append(plan.Notes, i18n.Sprintf("%s: the server %q is also used by %s; kept", e.Agent, k.Name, others))
+			plan.kept = append(plan.kept, itemHash{path, k.Name, cur})
+		default:
+			doc.Delete(k.Name)
+			acts = append(acts, Action{Op: OpRemove, Agent: e.Agent, Module: manifest.Module(e.Module), Path: path, Key: k.Name, SHA256: cur, Base: base})
+		}
+	}
+	return acts
+}
+
+// installedHashes returns what the lock must record for each item the plan
+// installs. It's the item's content, except for an edit of a shared item that
+// happens to match the pack: no owner records that content, so the item keeps
+// the hash of an owner outside the plan and goes on counting as edited.
+func installedHashes(plan *Plan, lock *lockfile.Lock) []itemHash {
+	entries := map[string]bool{}
+	for _, t := range plan.Targets {
+		entries[entryKey(plan.PackName, t.Agent, t.Module)] = true
+	}
+	var out []itemHash
+	for _, a := range plan.Actions {
+		if a.Op == OpRemove {
+			continue
+		}
+		sum := a.SHA256
+		if a.Op == OpUnchanged && !lock.Recorded(a.Path, a.Key, sum) {
+			if old := lock.HashOutside(a.Path, a.Key, entries); old != "" {
+				sum = old
+			}
+		}
+		out = append(out, itemHash{a.Path, a.Key, sum})
+	}
+	return out
 }
 
 // checkFresh compares the disk with what the plan saw, without writing anything:
@@ -801,7 +857,7 @@ func Apply(plan *Plan, now time.Time) error {
 			lock.MarkCreated(path)
 		}
 		// A config atlana created and that is empty again goes away with the last item.
-		if plan.Kind == KindUninstall && lock.WasCreated(path) && emptyConfig(path, content) {
+		if lock.WasCreated(path) && emptyConfig(path, content) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
@@ -835,6 +891,9 @@ func Apply(plan *Plan, now time.Time) error {
 		}
 	}
 
+	// Every owner of an item records the same hash, so what one pack changes
+	// never looks like a user's edit to the others.
+	hashes := append(plan.kept, installedHashes(plan, lock)...)
 	for _, t := range plan.Targets {
 		if plan.Kind == KindUninstall {
 			lock.Delete(plan.PackName, t.Agent, string(t.Module))
@@ -860,6 +919,9 @@ func Apply(plan *Plan, now time.Time) error {
 		} else {
 			lock.Put(e)
 		}
+	}
+	for _, h := range hashes {
+		lock.SetHash(h.path, h.key, h.sum)
 	}
 	return lock.Save(plan.LockPath)
 }
