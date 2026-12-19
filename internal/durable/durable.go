@@ -19,16 +19,16 @@ import (
 const TempPrefix = ".atlana-tmp-"
 
 // Step is nil outside tests. It runs before each operation ("write", "sync",
-// "rename", "remove", "syncdir"); an error fails the operation, Skip makes it
+// "rename", "remove", "syncdir"); an error fails the operation, ErrSkip makes it
 // do nothing, and a panic stops everything there, as a kill would.
 var Step func(op, path string) error
 
-// Skip, returned by Step, skips the operation.
-var Skip = errors.New("skip")
+// ErrSkip, returned by Step, skips the operation.
+var ErrSkip = errors.New("skip")
 
 func step(op, path string, do func() error) error {
 	if Step != nil {
-		if err := Step(op, path); errors.Is(err, Skip) {
+		if err := Step(op, path); errors.Is(err, ErrSkip) {
 			return nil
 		} else if err != nil {
 			return err
@@ -50,7 +50,7 @@ func WriteTemp(dir, prefix string, r io.Reader, mode fs.FileMode) (string, error
 		return "", err
 	}
 	if f == nil {
-		return "", Skip
+		return "", ErrSkip
 	}
 	err = f.Chmod(mode)
 	if err == nil {
