@@ -66,6 +66,22 @@ jobs:
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
           ./gitleaks git --redact --no-banner .
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: keep LF line endings (the tests compare file contents)
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: go test
+        run: go test -timeout 20m ./...
+
   govulncheck:
     runs-on: ubuntu-latest
     steps:
