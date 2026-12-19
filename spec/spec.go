@@ -32,3 +32,9 @@ var MoonSchema []byte
 //
 //go:embed schemas/constellations.schema.json
 var ConstellationsSchema []byte
+
+// PendingSchema is the JSON Schema of .atlana.lock.pending, the local record
+// of an interrupted change (ADR 0025).
+//
+//go:embed schemas/pending-v1.json
+var PendingSchema []byte

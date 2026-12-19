@@ -64,5 +64,13 @@ func init() {
 		"use `atlana build <pack> --target claude-plugin,cursor-plugin [--out dist] [--only skills,hooks]`": "use `atlana build <pack> --target claude-plugin,cursor-plugin [--out dist] [--only skills,hooks]`",
 		"can't build %s: %w":                                                                                "não dá para gerar %s: %w",
 		"%s: %d file(s) in %s":                                                                              "%s: %d arquivo(s) em %s",
+		"Plan: repair (scope %s)":                                                                           "Plano: reparar (escopo %s)",
+		"Repaired. Lock: %s":                                                                                "Reparado. Lock: %s",
+		"nothing to repair in %s":                                                                           "nada para reparar em %s",
+		"%d conflict(s) were kept as they are; resolve them by hand and run `station repair` again":         "%d conflito(s) foram mantidos como estão; resolva à mão e rode `station repair` de novo",
+		"%d item(s) couldn't be applied; install the pack again":                                            "não deu para aplicar %d item(ns); instale o pack de novo",
+		"%w: use `station repair [--scope user|project] [--dry-run] [--yes]`":                               "%w: use `station repair [--scope user|project] [--dry-run] [--yes]`",
+		"finishing the current change; press Ctrl+C again to force":                                         "terminando a mudança atual; aperte Ctrl+C de novo para forçar",
+		"interrupted; nothing was changed":                                                                  "interrompido; nada foi alterado",
 	})
 }

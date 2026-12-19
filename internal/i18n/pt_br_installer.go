@@ -55,5 +55,17 @@ func init() {
 		"%s: no hooks and no rules; the hooks with fallback: rule were skipped":                                                  "%s: sem hooks e sem rules; os hooks com fallback: rule foram pulados",
 		"%s: rule fallback skipped: %v":                                                                                          "%s: fallback rule pulado: %v",
 		"%s: no hook support; %d hook(s) installed as a rule (fallback: rule)":                                                   "%s: sem suporte a hooks; %d hook(s) instalado(s) como rule (fallback: rule)",
+		"an interrupted change is pending":                                                                                       "há uma alteração interrompida pendente",
+		"an interrupted change was found in %s; run %s":                                                                          "uma alteração interrompida foi encontrada em %s; execute %s",
+		"the pending change file is corrupted; nothing was done":                                                                 "o arquivo da alteração pendente está corrompido; nada foi feito",
+		"%s is corrupted; run %s":                                                                                                "%s corrompido; execute %s",
+		"%s: already applied":                                                                                                    "%s: já aplicado",
+		"%s: not applied; the pack at %s isn't available or changed":                                                             "%s: não aplicado; o pack em %s não está disponível ou mudou",
+		"%s: changed by someone else; kept as it is, and atlana no longer owns it":                                               "%s: alterado por outra pessoa; mantido como está, e o atlana deixa de ser dono dele",
+		"restoring the lockfile from %s":                                                                                         "restaurando o lockfile a partir de %s",
+		"no backup found; starting with an empty lockfile (kept %s)":                                                             "nenhum backup encontrado; começando com um lockfile vazio (o original ficou em %s)",
+		"%d leftover temp file(s) will be removed":                                                                               "%d arquivo(s) temporário(s) que sobraram serão removidos",
+		"warning: %v": "aviso: %v",
+		"warning: %s is corrupted; showing the backup %s": "aviso: %s corrompido; mostrando o backup %s",
 	})
 }

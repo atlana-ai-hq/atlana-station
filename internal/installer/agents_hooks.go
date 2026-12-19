@@ -210,6 +210,7 @@ func planHooks(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Ada
 		planned[native] = true
 		a := Action{Agent: ad.ID(), Module: manifest.ModuleHooks, Path: kc.Path, Key: native, SHA256: want, Base: base}
 		cur, exists := doc.Hash(native)
+		a.KeyBase = cur
 		switch {
 		case !exists:
 			a.Op = OpCreate

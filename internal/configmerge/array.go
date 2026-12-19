@@ -86,6 +86,11 @@ func (d *arrayDoc) Set(name string, v map[string]any) error {
 	if err != nil {
 		return err
 	}
+	d.setItem(name, b)
+	return nil
+}
+
+func (d *arrayDoc) setItem(name string, b json.RawMessage) {
 	items, i := d.find(name)
 	if i < 0 {
 		items = append(items, b)
@@ -93,6 +98,18 @@ func (d *arrayDoc) Set(name string, v map[string]any) error {
 		items[i] = b
 	}
 	d.put(name, items)
+}
+
+func (d *arrayDoc) CopyFrom(src Doc, name string) error {
+	s, ok := src.(*arrayDoc)
+	if !ok {
+		return errNotFound
+	}
+	items, i := s.find(name)
+	if i < 0 {
+		return errNotFound
+	}
+	d.setItem(name, items[i])
 	return nil
 }
 

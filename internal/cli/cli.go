@@ -4,6 +4,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -64,6 +65,8 @@ type App struct {
 	Interactive bool
 	// Fetcher fetches remote sources; nil = the user's git, cached in ~/.cache/atlana.
 	Fetcher *source.Fetcher
+
+	interrupts *interrupts // of the running command; nil = signals aren't handled
 }
 
 // ErrUsage marks a usage error (exit 2).
@@ -89,6 +92,8 @@ Commands:
   moons [args]                  run moons, the moon runtime (installed separately)
   uninstall <pack-name>         remove exactly what atlana.lock recorded
   status                        show what is installed and whether it was edited
+  repair [--scope user|project] [--dry-run] [--yes]
+                                finish an interrupted install/uninstall
   registry list [--all] [--json]
                                 projects in the local registry (private ones only with access)
   registry add <name> <source> [--private] [--path <local clone>]
@@ -130,9 +135,11 @@ func (a *App) Run(args []string) int {
 	case "validate":
 		err = a.validate(args[1:])
 	case "install":
-		err = a.install(args[1:])
+		err = a.interruptible(a.install, args[1:])
 	case "uninstall":
-		err = a.uninstall(args[1:])
+		err = a.interruptible(a.uninstall, args[1:])
+	case "repair":
+		err = a.interruptible(a.repair, args[1:])
 	case "hook":
 		return a.hook(args[1:])
 	case "registry":
@@ -162,8 +169,14 @@ func (a *App) Run(args []string) int {
 		return 0
 	}
 	fmt.Fprintln(a.Stderr, "station:", err)
-	if errors.Is(err, ErrUsage) {
+	var kept errKept
+	switch {
+	case errors.Is(err, ErrUsage):
 		return 2
+	case errors.As(err, &kept):
+		return 3
+	case errors.Is(err, errInterrupted):
+		return exitInterrupted
 	}
 	return 1
 }
@@ -372,7 +385,8 @@ func (a *App) install(args []string) error {
 	if pf.dryRun {
 		lk.release() // the checkout has been read and nothing will be applied
 	}
-	return a.confirmAndApply(plan, pf)
+	_, err = a.confirmAndApply(plan, pf)
+	return err
 }
 
 func (a *App) uninstall(args []string) error {
@@ -406,7 +420,8 @@ func (a *App) uninstall(args []string) error {
 	if err != nil {
 		return err
 	}
-	return a.confirmAndApply(plan, pf)
+	_, err = a.confirmAndApply(plan, pf)
+	return err
 }
 
 func (a *App) resolveAgents(ids []string) ([]adapter.Adapter, error) {
@@ -433,27 +448,28 @@ func (a *App) resolveAgents(ids []string) ([]adapter.Adapter, error) {
 	return out, nil
 }
 
-func (a *App) confirmAndApply(plan *installer.Plan, pf planFlags) error {
+// confirmAndApply shows the plan, asks and applies it. It says whether it was applied.
+func (a *App) confirmAndApply(plan *installer.Plan, pf planFlags) (bool, error) {
 	printPlan(a.Stdout, plan)
 	if len(plan.Conflicts) > 0 {
-		return installer.ErrConflicts
+		return false, installer.ErrConflicts
 	}
 	if pf.dryRun {
 		fmt.Fprintln(a.Stdout, "\n"+i18n.T("--dry-run: nothing was changed."))
-		return nil
+		return false, nil
 	}
 	if plan.Changes() == 0 && plan.Kind == installer.KindInstall {
 		// Still update the lock (e.g. identical files that atlana now owns).
-		if err := installer.Apply(plan, a.Now()); err != nil {
-			return err
+		if err := a.apply(plan); err != nil {
+			return false, err
 		}
 		fmt.Fprintln(a.Stdout, "\n"+i18n.T("Everything is already up to date."))
 		printExports(a.Stdout, plan)
-		return nil
+		return true, nil
 	}
 	if !pf.yes {
 		if !a.Interactive {
-			return i18n.Errorf("%w: no interactive terminal; review the plan and run again with --yes (or use --dry-run)", ErrUsage)
+			return false, i18n.Errorf("%w: no interactive terminal; review the plan and run again with --yes (or use --dry-run)", ErrUsage)
 		}
 		fmt.Fprint(a.Stdout, "\n"+i18n.T("Apply? [y/N] "))
 		line, _ := bufio.NewReader(a.Stdin).ReadString('\n')
@@ -461,15 +477,25 @@ func (a *App) confirmAndApply(plan *installer.Plan, pf planFlags) error {
 		case "y", "yes", "s", "sim":
 		default:
 			fmt.Fprintln(a.Stdout, i18n.T("Cancelled; nothing was changed."))
-			return nil
+			return false, nil
 		}
 	}
-	if err := installer.Apply(plan, a.Now()); err != nil {
-		return err
+	if err := a.apply(plan); err != nil {
+		return false, err
 	}
-	fmt.Fprintln(a.Stdout, "\n"+i18n.Sprintf("Done. Lock: %s", plan.LockPath))
+	if plan.Kind == installer.KindRepair {
+		fmt.Fprintln(a.Stdout, "\n"+i18n.Sprintf("Repaired. Lock: %s", plan.LockPath))
+	} else {
+		fmt.Fprintln(a.Stdout, "\n"+i18n.Sprintf("Done. Lock: %s", plan.LockPath))
+	}
 	printExports(a.Stdout, plan)
-	return nil
+	return true, nil
+}
+
+func (a *App) apply(plan *installer.Plan) error {
+	return a.interrupts.work(func(ctx context.Context) error {
+		return installer.ApplyContext(ctx, plan, a.Now(), a.interrupts.commit)
+	})
 }
 
 // printExports says where skills went for export-only agents (e.g. Grok Bot).
@@ -491,9 +517,12 @@ func printPlan(w io.Writer, p *installer.Plan) {
 	if p.PackVersion != "" {
 		ver = "@" + p.PackVersion
 	}
-	if p.Kind == installer.KindUninstall {
+	switch p.Kind {
+	case installer.KindRepair:
+		fmt.Fprintln(w, i18n.Sprintf("Plan: repair (scope %s)", p.Scope))
+	case installer.KindUninstall:
 		fmt.Fprintln(w, i18n.Sprintf("Plan: uninstall %s%s (scope %s)", p.PackName, ver, p.Scope))
-	} else {
+	default:
 		fmt.Fprintln(w, i18n.Sprintf("Plan: install %s%s (scope %s)", p.PackName, ver, p.Scope))
 	}
 	counts := map[installer.Op]int{}
@@ -508,7 +537,7 @@ func printPlan(w io.Writer, p *installer.Plan) {
 	for _, n := range p.Notes {
 		fmt.Fprintln(w, "  "+i18n.T("note:"), n)
 	}
-	for _, c := range p.Conflicts {
+	for _, c := range append(p.Conflicts, p.Kept...) {
 		fmt.Fprintln(w, "  "+i18n.T("CONFLICT:"), c)
 	}
 	var parts []string
@@ -524,6 +553,9 @@ func printPlan(w io.Writer, p *installer.Plan) {
 }
 
 func (a *App) status() error {
+	for _, w := range installer.Warnings(a.Env) {
+		fmt.Fprintln(a.Stderr, w)
+	}
 	entries, err := installer.Status(a.Env)
 	if err != nil {
 		return err
@@ -657,7 +689,9 @@ func (a *App) fetch(o source.Origin, lk *locks) (string, string, error) {
 
 func (a *App) fetcher() source.Fetcher {
 	if a.Fetcher != nil {
-		return *a.Fetcher
+		f := *a.Fetcher
+		f.Log = a.Stderr
+		return f
 	}
 	cache := ""
 	if a.Env.Getenv != nil {
@@ -666,7 +700,7 @@ func (a *App) fetcher() source.Fetcher {
 	if cache == "" {
 		cache = filepath.Join(a.Env.Home, ".cache")
 	}
-	f := source.Fetcher{CacheDir: filepath.Join(cache, "atlana", "sources")}
+	f := source.Fetcher{CacheDir: filepath.Join(cache, "atlana", "sources"), Log: a.Stderr}
 	if a.Env.LookPath != nil {
 		if _, err := a.Env.LookPath("gh"); err == nil {
 			f.UseGH = true

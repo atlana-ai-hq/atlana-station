@@ -4,13 +4,11 @@
 package installer
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -18,7 +16,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/atlana-ai-hq/atlana-station/internal/adapter"
 	"github.com/atlana-ai-hq/atlana-station/internal/configmerge"
@@ -53,8 +50,10 @@ type Action struct {
 	Key string
 	// Base is the hash of the file at Path when the plan was made ("" if it
 	// didn't exist). Apply writes nothing if it no longer matches.
-	Base   string
-	SHA256 string // hash of the final content (or of the removed file)
+	Base string
+	// KeyBase is the hash of the item Key before the change ("" if it didn't exist).
+	KeyBase string
+	SHA256  string // hash of the final content (or of the removed file)
 }
 
 // Target is an agent+module pair the plan touches.
@@ -64,12 +63,13 @@ type Target struct {
 	Root   string
 }
 
-// Kind tells an install from an uninstall.
+// Kind is what a plan does.
 type Kind string
 
 const (
 	KindInstall   Kind = "install"
 	KindUninstall Kind = "uninstall"
+	KindRepair    Kind = "repair" // finishes an interrupted change (PlanRepair)
 )
 
 // Plan is everything that will happen, computed without touching the disk.
@@ -88,6 +88,12 @@ type Plan struct {
 	// kept are items the pack leaves to their other owners, with the content the
 	// lock proves to be atlana's: Apply passes that proof on to those owners.
 	kept []itemHash
+
+	// Only in a repair:
+	Kept      []string // items changed by someone else since: left alone, no longer atlana's
+	Unapplied []string // what can't be finished without its pack
+	Needs     []string // lock sources of the packs it looked for and didn't get
+	repair    *repair  // nil = nothing to repair
 }
 
 // itemHash is the content of a file (key "") or of an item inside it.
@@ -158,12 +164,20 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 	if req.Origin != "" {
 		plan.Source = req.Origin
 	}
-	lock, base, err := lockfile.LoadBase(plan.LockPath)
+	lock, base, err := loadForChange(plan.LockPath, plan.Scope)
 	if err != nil {
 		return nil, err
 	}
 	plan.LockBase = base
+	if err := planInstall(plan, lock, req); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
 
+// planInstall adds to plan what installing req.Pack over lock takes.
+func planInstall(plan *Plan, lock *lockfile.Lock, req InstallRequest) error {
+	p := req.Pack
 	explicit := len(req.Modules) > 0
 	modules := req.Modules
 	if !explicit {
@@ -194,7 +208,7 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 				}
 				if e, ok := lock.Find(p.Name, ad.ID(), string(m)); ok {
 					if err := planEmptied(plan, lock, e, req.Scope, req.Env); err != nil {
-						return nil, err
+						return err
 					}
 				}
 				continue
@@ -214,20 +228,20 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 					// (.agents/skills) skills; a third copy only causes "duplicate skill name".
 					plan.Notes = append(plan.Notes, i18n.Sprintf("opencode: the skills come from %s, which OpenCode also reads; nothing is written to OpenCode's skills/ (and old atlana copies there are removed)", ocCovered))
 					if err := newFilePlanner(plan, lock, p.Name, ad.ID(), manifest.ModuleSkills, mustSkillsRoot(ad, req.Scope, req.Env)).finish(); err != nil {
-						return nil, err
+						return err
 					}
 					continue
 				}
 				if err := planSkills(plan, lock, p, ad, req.Scope, req.Env); err != nil {
-					return nil, err
+					return err
 				}
 			case manifest.ModuleRules:
 				if err := planRules(plan, lock, p, ad, req.Scope, req.Env); err != nil {
-					return nil, err
+					return err
 				}
 			case manifest.ModuleMCP:
 				if err := planMCP(plan, lock, p, ad, req.Scope, req.Env); err != nil {
-					return nil, err
+					return err
 				}
 			case manifest.ModuleAgents:
 				if ad.ID() == "cursor" && cursorAgentsCovered {
@@ -235,20 +249,20 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 					plan.Notes = append(plan.Notes, i18n.T("cursor: the subagents come from claude, which Cursor also reads; nothing is written to .cursor/agents (and old atlana copies there are removed)"))
 					root, _ := ad.(adapter.AgentsAdapter).AgentsRoot(req.Scope, req.Env)
 					if err := newFilePlanner(plan, lock, p.Name, ad.ID(), manifest.ModuleAgents, root).finish(); err != nil {
-						return nil, err
+						return err
 					}
 					continue
 				}
 				if err := planAgents(plan, lock, p, ad, req.Scope, req.Env); err != nil {
-					return nil, err
+					return err
 				}
 			case manifest.ModuleHooks:
 				if err := planHooks(plan, lock, p, ad, req.Scope, req.Env); err != nil {
-					return nil, err
+					return err
 				}
 			case manifest.ModuleCommands:
 				if err := planCommands(plan, lock, p, ad, req.Scope, req.Env); err != nil {
-					return nil, err
+					return err
 				}
 			default:
 				plan.Notes = append(plan.Notes, i18n.Sprintf("%s: %s isn't implemented yet (skipped)", ad.ID(), m))
@@ -256,7 +270,7 @@ func PlanInstall(req InstallRequest) (*Plan, error) {
 		}
 	}
 	keepSharedFiles(plan, lock)
-	return plan, nil
+	return nil
 }
 
 // planEmptied removes everything an entry owns, because the pack's new version
@@ -476,6 +490,7 @@ func planMCP(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Adapt
 		planned[name] = true
 		a := Action{Agent: ad.ID(), Module: manifest.ModuleMCP, Path: cfg.Path, Key: name, SHA256: want, Base: base}
 		cur, exists := doc.Hash(name)
+		a.KeyBase = cur
 		switch {
 		case !exists:
 			a.Op = OpCreate
@@ -639,7 +654,7 @@ func (fp *filePlanner) finish() error {
 // Empty agents = every agent in the lock.
 func PlanUninstall(pack string, agents []string, scope adapter.Scope, env adapter.Env) (*Plan, error) {
 	plan := &Plan{Kind: KindUninstall, PackName: pack, Scope: scope, LockPath: LockPath(scope, env)}
-	lock, base, err := lockfile.LoadBase(plan.LockPath)
+	lock, base, err := loadForChange(plan.LockPath, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -753,7 +768,7 @@ func dropKeys(plan *Plan, lock *lockfile.Lock, doc configmerge.Doc, e lockfile.E
 			plan.kept = append(plan.kept, itemHash{path, k.Name, cur})
 		default:
 			doc.Delete(k.Name)
-			acts = append(acts, Action{Op: OpRemove, Agent: e.Agent, Module: manifest.Module(e.Module), Path: path, Key: k.Name, SHA256: cur, Base: base})
+			acts = append(acts, Action{Op: OpRemove, Agent: e.Agent, Module: manifest.Module(e.Module), Path: path, Key: k.Name, SHA256: cur, Base: base, KeyBase: cur})
 		}
 	}
 	return acts
@@ -810,122 +825,6 @@ func checkFresh(plan *Plan) error {
 	return nil
 }
 
-// Apply runs the plan and updates the lockfile. It refuses plans with conflicts,
-// and writes nothing if the lockfile, a destination or the pack changed since the plan.
-func Apply(plan *Plan, now time.Time) error {
-	if len(plan.Conflicts) > 0 {
-		return ErrConflicts
-	}
-	lock, base, err := lockfile.LoadBase(plan.LockPath)
-	if err != nil {
-		return err
-	}
-	// The same bytes also mean the same owners as in the plan.
-	if base != plan.LockBase {
-		return ErrStaleLock
-	}
-	if err := checkFresh(plan); err != nil {
-		return err
-	}
-	roots := map[string]string{}
-	for _, t := range plan.Targets {
-		roots[t.Agent+"|"+string(t.Module)] = t.Root
-	}
-
-	// Configs edited by merge are written once each.
-	merged := map[string]bool{}
-	for _, a := range plan.Actions {
-		if a.Key != "" && a.Op != OpUnchanged {
-			merged[a.Path] = true
-		}
-	}
-	// Each file's last action has the most complete content (openConfig chains them).
-	final := map[string][]byte{}
-	for _, a := range plan.Actions {
-		if a.Key != "" && merged[a.Path] {
-			final[a.Path] = a.Content
-		}
-	}
-	for path, content := range final {
-		created := false
-		for _, a := range plan.Actions {
-			if a.Path == path && a.Key != "" && a.Base == "" && a.Op != OpRemove && a.Op != OpUnchanged {
-				created = true
-			}
-		}
-		if created {
-			lock.MarkCreated(path)
-		}
-		// A config atlana created and that is empty again goes away with the last item.
-		if lock.WasCreated(path) && emptyConfig(path, content) {
-			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			lock.ForgetCreated(path)
-			continue
-		}
-		if err := writeConfig(path, content); err != nil {
-			return err
-		}
-	}
-
-	for _, a := range plan.Actions {
-		if a.Key != "" {
-			continue
-		}
-		switch a.Op {
-		case OpCreate, OpUpdate:
-			if a.Content != nil {
-				err = writeFile(a.Path, a.Content)
-			} else {
-				err = copyFile(a.Source, a.Path, a.SHA256)
-			}
-			if err != nil {
-				return err
-			}
-		case OpRemove:
-			if err := os.Remove(a.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			pruneEmptyDirs(filepath.Dir(a.Path), roots[a.Agent+"|"+string(a.Module)])
-		}
-	}
-
-	// Every owner of an item records the same hash, so what one pack changes
-	// never looks like a user's edit to the others.
-	hashes := append(plan.kept, installedHashes(plan, lock)...)
-	for _, t := range plan.Targets {
-		if plan.Kind == KindUninstall {
-			lock.Delete(plan.PackName, t.Agent, string(t.Module))
-			continue
-		}
-		e := lockfile.Entry{
-			Pack: plan.PackName, Version: plan.PackVersion, Source: plan.Source,
-			Agent: t.Agent, Module: string(t.Module), Root: t.Root,
-			InstalledAt: now.UTC().Format(time.RFC3339),
-		}
-		for _, a := range plan.Actions {
-			if a.Agent != t.Agent || a.Module != t.Module || a.Op == OpRemove {
-				continue
-			}
-			if a.Key != "" {
-				e.Keys = append(e.Keys, lockfile.Key{Path: a.Path, Name: a.Key, SHA256: a.SHA256})
-			} else {
-				e.Files = append(e.Files, lockfile.File{Path: a.Path, SHA256: a.SHA256})
-			}
-		}
-		if len(e.Files) == 0 && len(e.Keys) == 0 {
-			lock.Delete(plan.PackName, t.Agent, string(t.Module))
-		} else {
-			lock.Put(e)
-		}
-	}
-	for _, h := range hashes {
-		lock.SetHash(h.path, h.key, h.sum)
-	}
-	return lock.Save(plan.LockPath)
-}
-
 // FileState is the state of a file recorded in the lock.
 type FileState string
 
@@ -942,12 +841,18 @@ type StatusEntry struct {
 	States map[string]FileState
 }
 
-// Status reads the user and project lockfiles and checks each file.
+// Status reads the user and project lockfiles and checks each file. For a
+// corrupt lockfile it uses the backup.
 func Status(env adapter.Env) ([]StatusEntry, error) {
 	var out []StatusEntry
 	for _, scope := range []adapter.Scope{adapter.ScopeUser, adapter.ScopeProject} {
 		lock, err := lockfile.Load(LockPath(scope, env))
-		if err != nil {
+		if errors.Is(err, lockfile.ErrCorrupt) {
+			var ok bool
+			if lock, ok = lockfile.LoadBackup(LockPath(scope, env)); !ok {
+				continue
+			}
+		} else if err != nil {
 			return nil, err
 		}
 		for _, e := range lock.Entries {
@@ -973,6 +878,24 @@ func Status(env adapter.Env) ([]StatusEntry, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Entry.Key() < out[j].Entry.Key() })
 	return out, nil
+}
+
+// Warnings says which scopes need a repair, without writing anything.
+func Warnings(env adapter.Env) []string {
+	var out []string
+	for _, scope := range []adapter.Scope{adapter.ScopeUser, adapter.ScopeProject} {
+		path := LockPath(scope, env)
+		if hasPending(path) {
+			out = append(out, i18n.Sprintf("warning: %v", pendingChange(path, scope)))
+		}
+		if _, err := lockfile.Load(path); errors.Is(err, lockfile.ErrCorrupt) {
+			if _, ok := lockfile.LoadBackup(path); ok {
+				out = append(out, i18n.Sprintf("warning: %s is corrupted; showing the backup %s", path, lockfile.BackupPath(path)))
+			}
+			out = append(out, i18n.Sprintf("warning: %v", corruptLock(path, scope)))
+		}
+	}
+	return out
 }
 
 // keyStates fills in the state of each item kept in a config (key "<file>#<name>").
@@ -1025,54 +948,6 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// verifiedReader fails with ErrSourceChanged, instead of io.EOF, if what was
-// read doesn't hash to want.
-type verifiedReader struct {
-	r    io.Reader
-	h    hash.Hash
-	want string
-}
-
-func (v *verifiedReader) Read(p []byte) (int, error) {
-	n, err := v.r.Read(p)
-	v.h.Write(p[:n])
-	if err == io.EOF && hex.EncodeToString(v.h.Sum(nil)) != v.want {
-		return n, ErrSourceChanged
-	}
-	return n, err
-}
-
-// copyFile writes atomically (temp + rename), keeping the executable bit. If
-// src doesn't hash to want, dst isn't touched.
-func copyFile(src, dst, want string) error {
-	st, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	mode := fs.FileMode(0o644)
-	if st.Mode()&0o111 != 0 {
-		mode = 0o755
-	}
-	if err := writeAtomic(dst, &verifiedReader{r: in, h: sha256.New(), want: want}, mode); err != nil {
-		return fmt.Errorf("%s: %w", src, err)
-	}
-	return nil
-}
-
-// writeConfig writes a config edited by merge, keeping the file's permissions.
-func writeConfig(dst string, content []byte) error {
-	mode := fs.FileMode(0o644)
-	if st, err := os.Stat(dst); err == nil {
-		mode = st.Mode().Perm()
-	}
-	return writeAtomic(dst, bytes.NewReader(content), mode)
-}
-
 // emptyConfig says whether a merged config holds nothing but empty
 // containers ({"hooks": {}}, an empty TOML table…), i.e. only what atlana's
 // own merges left behind.
@@ -1111,51 +986,6 @@ func emptyConfig(path string, content []byte) bool {
 		return false
 	}
 	return empty(v)
-}
-
-// writeFile writes generated content atomically.
-func writeFile(dst string, content []byte) error {
-	return writeAtomic(dst, bytes.NewReader(content), 0o644)
-}
-
-func writeAtomic(dst string, r io.Reader, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".atlana-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := io.Copy(tmp, r); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), dst)
-}
-
-// pruneEmptyDirs removes empty directories from dir up to root (root itself stays).
-func pruneEmptyDirs(dir, root string) {
-	if root == "" {
-		return
-	}
-	root = filepath.Clean(root)
-	for {
-		dir = filepath.Clean(dir)
-		if dir == root || !strings.HasPrefix(dir, root+string(filepath.Separator)) {
-			return
-		}
-		if err := os.Remove(dir); err != nil { // fails if it isn't empty
-			return
-		}
-		dir = filepath.Dir(dir)
-	}
 }
 
 // opencodeSkillsCoveredBy says which agent already delivers the pack's skills to

@@ -168,13 +168,39 @@ func (d *tomlDoc) Set(name string, v map[string]any) error {
 	if err != nil {
 		return err
 	}
+	d.put(name, block)
+	return nil
+}
+
+func (d *tomlDoc) CopyFrom(src Doc, name string) error {
+	t, ok := src.(*tomlDoc)
+	if !ok {
+		return errNotFound
+	}
+	s, e, ok := t.span(name)
+	if !ok {
+		return errNotFound
+	}
+	// Comments at the end of the block belong to the next table.
+	lines := strings.Split(strings.TrimRight(t.text[s:e], "\n"), "\n")
+	for len(lines) > 1 {
+		if l := strings.TrimSpace(lines[len(lines)-1]); l != "" && !strings.HasPrefix(l, "#") {
+			break
+		}
+		lines = lines[:len(lines)-1]
+	}
+	d.put(name, strings.Join(lines, "\n")+"\n")
+	return nil
+}
+
+func (d *tomlDoc) put(name, block string) {
 	if s, e, ok := d.span(name); ok {
 		rest := d.text[e:]
 		if rest != "" {
 			block += "\n"
 		}
 		d.text = d.text[:s] + block + rest
-		return nil
+		return
 	}
 	switch {
 	case d.text == "":
@@ -185,7 +211,6 @@ func (d *tomlDoc) Set(name string, v map[string]any) error {
 		d.text += "\n\n"
 	}
 	d.text += block
-	return nil
 }
 
 func (d *tomlDoc) Delete(name string) {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -78,7 +79,13 @@ func (a *App) lockedFetch(lk *locks) constellations.Fetch {
 		if err := lk.lockRepo(f, o); err != nil {
 			return source.Result{}, err
 		}
-		return f.Fetch(o)
+		var res source.Result
+		err := a.interrupts.work(func(ctx context.Context) (err error) {
+			f.Context = ctx
+			res, err = f.Fetch(o)
+			return err
+		})
+		return res, err
 	}
 }
 
