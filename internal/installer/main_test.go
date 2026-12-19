@@ -17,7 +17,7 @@ func TestMain(m *testing.M) {
 
 func noSync(op, _ string) error {
 	if strings.HasPrefix(op, "sync") {
-		return durable.Skip
+		return durable.ErrSkip
 	}
 	return nil
 }
