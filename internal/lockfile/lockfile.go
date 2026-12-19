@@ -194,6 +194,49 @@ func (l *Lock) KeyOwners(path, name string) []string {
 	return keys
 }
 
+// each visits every record of an item: the file at path (key "") or the key in it.
+func (l *Lock) each(path, key string, visit func(entry string, sum *string)) {
+	for i := range l.Entries {
+		e := &l.Entries[i]
+		for j := range e.Files {
+			if key == "" && e.Files[j].Path == path {
+				visit(e.Key(), &e.Files[j].SHA256)
+			}
+		}
+		for j := range e.Keys {
+			if key != "" && e.Keys[j].Path == path && e.Keys[j].Name == key {
+				visit(e.Key(), &e.Keys[j].SHA256)
+			}
+		}
+	}
+}
+
+// Recorded says whether any owner of the item (key "" = the whole file) records
+// sum, i.e. whether that content is known to be atlana's. One owner's record is
+// enough: in older lockfiles the other owners' hashes may be stale.
+func (l *Lock) Recorded(path, key, sum string) bool {
+	found := false
+	l.each(path, key, func(_ string, s *string) { found = found || *s == sum })
+	return found
+}
+
+// SetHash makes every owner of the item (key "" = the whole file) record sum.
+func (l *Lock) SetHash(path, key, sum string) {
+	l.each(path, key, func(_ string, s *string) { *s = sum })
+}
+
+// HashOutside returns the hash that an owner not in entries records for the
+// item, "" if there's no such owner.
+func (l *Lock) HashOutside(path, key string, entries map[string]bool) string {
+	out := ""
+	l.each(path, key, func(entry string, s *string) {
+		if out == "" && !entries[entry] {
+			out = *s
+		}
+	})
+	return out
+}
+
 // Save writes the lockfile atomically and sorted (stable diffs).
 func (l *Lock) Save(path string) error {
 	l.Version = SchemaVersion
