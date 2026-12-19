@@ -26,6 +26,7 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 - `docs/`: authoring, migration and release guides (`docs/authoring.md`, `docs/migration.md`, `docs/release.md`). The authoring and migration guides, the spec and the README also have `*.pt-BR.md` copies.
 - `packs/`: example packs; all of them must pass `atlana validate`.
 - `docs/adr/`: architecture decisions.
+- `docs/schema/`: schemas of local state files that aren't part of the pack format (e.g. `pending-v1.json`, ADR 0025).
 
 ## Commands
 
@@ -40,7 +41,9 @@ go run ./cmd/station scan .         # private names from ~/.config/atlana/privat
 
 ## Rules
 
-- Computing a plan **never** writes to disk. Only `installer.Apply` writes. (Fetching a remote source writes only to the `~/.cache/atlana` cache, before the plan.)
+- Computing a plan **never** writes to disk. Only `installer.Apply` writes. (Fetching a remote source writes only to the `~/.cache/atlana` cache, before the plan.) This covers every `Plan*` function, including `PlanRepair`.
+- `station repair` runs only through `installer.Apply`: `PlanRepair` builds a `KindRepair` plan, and the CLI shows it and applies it like any other plan (ADR 0025).
+- `--dry-run`, `status`, `doctor` and `station mcp` take no locks (`.atlana.lock.lck`, cache `.lck`) and create no files: no lock, backup, pending or temp files.
 - Never overwrite or delete a file that isn't in the lock with the same hash.
 - Tests must not touch the real HOME: use `adapter.Env` with `t.TempDir()` and a fake `LookPath`.
 - Changed the format? Update `spec/README.md`, the schema and the tests together, plus a new ADR if it's a relevant decision. Keep `spec/README.pt-BR.md` in sync.

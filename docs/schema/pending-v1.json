@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pending-v1.json",
+  "title": ".atlana.lock.pending (v1)",
+  "description": "An interrupted change, written next to atlana.lock before the first rename and removed after the lock is saved (ADR 0025). Hashes only: never file contents, secrets, env values or URLs with credentials. Mode 0600. Decoded strictly: unknown fields or another version are ErrCorruptPending.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "pid", "startedAt", "kind", "pack", "scope", "lockBase", "created", "tempDirs", "actions"],
+  "properties": {
+    "version": {"const": 1},
+    "pid": {"type": "integer", "minimum": 1, "description": "PID of the station process that started the change."},
+    "startedAt": {"type": "string", "format": "date-time", "description": "RFC 3339, UTC."},
+    "kind": {"enum": ["install", "uninstall", "repair"]},
+    "pack": {"type": "string", "pattern": "^([a-z0-9]+(-[a-z0-9]+)*@[^@\\s]*)?$", "description": "name@version; empty for a repair, which covers the whole scope."},
+    "scope": {"enum": ["user", "project"]},
+    "lockBase": {"$ref": "#/$defs/hashOrEmpty", "description": "SHA256 of the raw atlana.lock bytes at plan time; empty if there was no lock."},
+    "created": {
+      "type": "array",
+      "description": "Agent configs this change creates (atlana.lock `created`).",
+      "items": {"$ref": "#/$defs/path"},
+      "uniqueItems": true
+    },
+    "tempDirs": {
+      "type": "array",
+      "description": "Directories holding this change's .atlana-tmp-* files; the only places the temp sweep looks.",
+      "items": {"$ref": "#/$defs/path"},
+      "uniqueItems": true
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "key", "op", "before", "after"],
+        "properties": {
+          "path": {"$ref": "#/$defs/path"},
+          "key": {"type": "string", "description": "Item name inside a merged config (e.g. an MCP server); empty for a whole file."},
+          "op": {"enum": ["create", "update", "remove"]},
+          "before": {"$ref": "#/$defs/hashOrEmpty", "description": "Hash before the change; empty if absent."},
+          "after": {"$ref": "#/$defs/hashOrEmpty", "description": "Hash after the change; empty on a remove."}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "path": {"type": "string", "minLength": 1, "description": "Absolute path."},
+    "hashOrEmpty": {"type": "string", "pattern": "^([0-9a-f]{64})?$"}
+  }
+}

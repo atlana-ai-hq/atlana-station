@@ -122,6 +122,9 @@ Every implementation of the CLI must honor:
 4. **Exact uninstall.** It removes only files from the lock whose hash still matches. Edited files are kept, with a warning. An agent config that didn't exist before atlana merged an item into it is listed in the lock's `created`, and uninstall deletes it once nothing but empty containers is left (a file the user added their own settings to stays).
 5. **Secrets are never written.** Manifests list variable names, and in `mcp.json` the values of `env` and `headers` can only be `${NAME}` (headers also accept `Bearer ${NAME}`). A literal value is an error in `validate`.
 6. **Non-destructive merge.** Agent configs are edited one server at a time; the other keys and servers stay as they were. If the file changed between the plan and the apply, nothing is written to it.
+7. **Concurrency.** Only one process changes a scope at a time. Commands that write (`install`, `uninstall`, `repair`) take an exclusive lock on `.atlana.lock.lck`, next to `atlana.lock`. They take it before the plan, keep it through the `[y/N]` prompt and release it after the lock is saved. The file holds the holder's PID and is never deleted. `--lock-timeout` says how long to wait: by default forever in a terminal, and 60s without one or with `--yes`; `0` fails at once and `none` waits forever. A remote source's cache lock is always taken before the scope lock (§11). Before the first write, the apply re-checks every destination, every removal and the owners in the lock against the plan, and the raw lock bytes against the plan's `LockBase`. On any difference, nothing is written. `--dry-run`, `status`, `doctor` and `station mcp` take no locks and create no files.
+8. **Atomicity.** Every file is written to a temp file (`.atlana-tmp-*`) in the destination's folder, synced (fsync), renamed over the destination, and then the folder is synced (once per phase; skipped on Windows and on filesystems that refuse it). Pack files are hashed during the copy, and a hash that differs from the plan stops the apply. The commit order is: install, pack files → agent configs → lock; uninstall, agent configs → files → lock. That way a config never points at a hook script that isn't there.
+9. **Recovery.** Before the first rename, the CLI writes `.atlana.lock.pending` (mode 0600, hashes only, never contents or secrets; schema [`docs/schema/pending-v1.json`](../docs/schema/pending-v1.json)). It deletes the file only after the lock is saved. Before replacing a valid lock, it keeps a copy in `.atlana.lock.bak`. If a pending change or a corrupt lock is found, `install` and `uninstall` refuse and point to `station repair --scope <s>`, while `status` only warns (it reads the `.bak` if the lock is corrupt). Repair **rolls forward** and never rolls back. For each path: if it already has the new hash, it's done; if it still has the old hash (or a file to create is missing), the change is applied again from the same pack, if that pack still matches; a removal whose file is gone is done; and any other content is a **conflict**: it's never overwritten, and atlana drops its ownership of that path or key. Repair exits 0 when clean and 3 with conflicts. With no backup, it starts an empty lock and keeps the corrupt one as `atlana.lock.corrupt-<UTC time>`. Ctrl+C before the commit cancels and cleans up (exit 130). During the commit, the CLI finishes the change first; a second Ctrl+C stops at once and leaves the change for `repair`. See ADR 0025.
 
 ## 7. Where each agent gets skills
 
@@ -192,6 +195,8 @@ In Claude Code and Antigravity, `shell:readonly` and `mcp` have no equivalent an
 
 Fetching uses the user's own `git`, with the password prompt turned off. First HTTPS (with `gh auth git-credential` added to the credential helpers, if `gh` is on the PATH) and then SSH (`BatchMode`). The repo is cached in `$XDG_CACHE_HOME/atlana/sources/github/<owner>/<repo>` (default `~/.cache/...`). The lock records the source with the **exact commit** (`github:o/r//path@<sha>`). No token is read or written.
 
+Each cached repo is protected by its own lock, `<repo>.lck` next to the repo's folder. It's taken before fetch or checkout and kept until the scope lock (§6.7) is released, so the checkout a plan read can't change before the apply. A catalogue repo's lock is released once the catalogue has been read. The clone is atomic: it's made in `<repo>.tmp-<pid>` and renamed into place under the cache lock. A leftover `.tmp-*` folder, or a `.git` without a valid `HEAD` commit, is removed and cloned again.
+
 The registry lives in `$XDG_CONFIG_HOME/atlana/hub.yaml`:
 
 ```yaml
@@ -242,3 +247,8 @@ projects:
 ## 14. CLI language
 
 The CLI's messages are in English. With `ATLANA_LANG=pt-BR`, or a `LC_ALL`, `LC_MESSAGES` or `LANG` starting with `pt`, they're in Brazilian Portuguese; `ATLANA_LANG=en` forces English. Files atlana writes into agents (generated rules, plugins, the Codex prompt prefix) are always in English, so their hashes don't depend on the locale.
+
+Commands and flags for recovery (§6.7–6.9):
+
+- `station repair [--scope user|project] [--dry-run] [--yes]`: finishes an interrupted change or recovers a corrupt lock, rolling forward only. It shows a plan first, like `install`. Exit 0 when clean, 3 if conflicts were kept.
+- `--lock-timeout <duration|0|none>` (`install`, `uninstall`, `repair`): how long to wait while another station process holds the scope. The default is to wait forever in a terminal, or 60s without one or with `--yes`. `0` fails at once and `none` waits forever.
