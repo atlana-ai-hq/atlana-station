@@ -1,58 +1,42 @@
 name: CI
 
+# A cheap gate: lint, tests, the scans and govulncheck on each pull request,
+# through scripts/ci.sh. Run scripts/ci.sh on your machine before you open the
+# PR: it covers macOS and, in Docker, Linux. Windows runs here only on pull
+# requests into main and weekly; govulncheck also runs weekly. Nothing runs
+# again on the push after a merge.
 on:
-  push:
-    branches: [main, develop]
   pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # weekly Windows tests and govulncheck
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # gitleaks reads the whole history
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
-      - name: gofmt
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "Arquivos sem gofmt:"; echo "$unformatted"; exit 1
-          fi
+      - run: scripts/ci.sh lint test
 
-      - name: go vet
-        run: go vet ./...
-
-      - name: go test
-        # -count=1: caching the result means hashing every file the recovery
-        # tests opened, which takes longer than running them.
-        run: go test -count=1 -race -cover ./...
-
-      - name: staticcheck
-        uses: dominikh/staticcheck-action@9716614d4101e79b4340dd97b10e54d68234e431 # v1
-        with:
-          install-go: false
-
-      - name: Windows build (the moons hand-off has a Windows path)
-        run: GOOS=windows go vet ./...
-
-      - name: atlana validate packs
-        run: go run ./cmd/station validate packs
-
-      - name: atlana validate templates
-        run: go run ./cmd/station validate templates
-
-      - name: atlana scan
+      - run: scripts/ci.sh scan
         env:
           ATLANA_PRIVATE_NAMES: ${{ secrets.ATLANA_PRIVATE_NAMES }}
-        run: go run ./cmd/station scan .
 
       - name: goreleaser check
         uses: goreleaser/goreleaser-action@v6
@@ -61,14 +45,9 @@ jobs:
           version: "~> v2"
           args: check
 
-      - name: gitleaks
-        env:
-          GITLEAKS_VERSION: 8.30.1
-        run: |
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
-          ./gitleaks git --redact --no-banner .
-
   windows:
+    # Windows can't run on a Mac, so it runs here where it guards a release.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -85,6 +64,7 @@ jobs:
         run: go test -count=1 -timeout 20m ./...
 
   govulncheck:
+    # Also weekly: a new advisory can affect code that didn't change.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -93,8 +73,4 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: govulncheck
-        # Fails the build when a known vulnerability is reachable from our code.
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+      - run: scripts/ci.sh vuln

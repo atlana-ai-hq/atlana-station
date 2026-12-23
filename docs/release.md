@@ -32,7 +32,7 @@ The configuration is in [`.goreleaser.yaml`](../.goreleaser.yaml):
 - **Archives:** `.tar.gz` (`.zip` on Windows), with `checksums.txt`.
 - **Homebrew:** a cask in the `atlana-ai-hq/homebrew-tap` tap.
 
-The `.github/workflows/release.yml` workflow runs on every `v*` tag: `atlana scan` and then `goreleaser release --clean`. CI runs `goreleaser check` on every push.
+The `.github/workflows/release.yml` workflow runs on every `v*` tag: `atlana scan` and then `goreleaser release --clean`. CI runs `goreleaser check` on each pull request.
 
 ### Secrets
 
