@@ -10,7 +10,7 @@ Thanks for helping. Issues and pull requests are welcome in English or Portugues
 
 ## Development
 
-You need Go 1.27.5+.
+You need Go 1.27.5+. Before you open a pull request, run every check with `scripts/ci.sh` (it needs gitleaks, goreleaser and Docker), or only some of them with, for example, `scripts/ci.sh lint test`. One by one:
 
 ```bash
 gofmt -l .                       # must print nothing
@@ -38,6 +38,6 @@ Packs in this repo are public and MIT licensed. Only add content you wrote, or c
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(adapter): …`, `fix(installer): …`, `docs: …`). The release changelog is built from them.
 - Keep a PR to one change, and fill in the PR checklist.
-- CI runs the checks above, `goreleaser check` and gitleaks on every push.
+- CI runs the checks above, `goreleaser check` and gitleaks on each pull request, through `scripts/ci.sh`. It doesn't run them again after a merge. The Windows tests run only on pull requests into `main` and weekly.
 
 By taking part, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -33,6 +33,8 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 ## Commands
 
 ```bash
+scripts/ci.sh                    # every check before a PR: lint, tests here and on Linux in Docker, scan, gitleaks, goreleaser check, govulncheck
+scripts/ci.sh lint test          # only some steps; GitHub runs all but linux on each PR, and Windows on PRs into main
 gofmt -l .                       # must print nothing
 go vet ./...
 go test -count=1 -race ./...      # without -count=1, caching the recovery tests takes longer than running them
