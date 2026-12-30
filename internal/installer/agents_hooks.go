@@ -190,10 +190,6 @@ func planHooks(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Ada
 		return nil
 	}
 	prev, _ := lock.Find(p.Name, ad.ID(), string(manifest.ModuleHooks))
-	owned := map[string]string{}
-	for _, k := range prev.Keys {
-		owned[k.Name] = k.SHA256
-	}
 	var acts []Action
 	planned := map[string]bool{}
 	evs := make([]string, 0, len(events))
@@ -214,6 +210,7 @@ func planHooks(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Ada
 		planned[native] = true
 		a := Action{Agent: ad.ID(), Module: manifest.ModuleHooks, Path: kc.Path, Key: native, SHA256: want, Base: base}
 		cur, exists := doc.Hash(native)
+		a.KeyBase = cur
 		switch {
 		case !exists:
 			a.Op = OpCreate
@@ -230,15 +227,7 @@ func planHooks(plan *Plan, lock *lockfile.Lock, p *manifest.Pack, ad adapter.Ada
 		}
 		acts = append(acts, a)
 	}
-	for _, k := range prev.Keys {
-		if planned[k.Name] {
-			continue
-		}
-		if cur, ok := doc.Hash(k.Name); ok && len(lock.KeyOwners(k.Path, k.Name)) <= 1 {
-			doc.Delete(k.Name)
-			acts = append(acts, Action{Op: OpRemove, Agent: ad.ID(), Module: manifest.ModuleHooks, Path: kc.Path, Key: k.Name, SHA256: cur, Base: base})
-		}
-	}
+	acts = append(acts, dropKeys(plan, lock, doc, prev, []string{prev.Key()}, kc.Path, base, planned)...)
 	content := doc.Bytes()
 	if ad.ID() == "cursor" {
 		content = ensureCursorHooksVersion(content)

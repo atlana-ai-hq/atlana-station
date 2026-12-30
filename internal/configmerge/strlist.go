@@ -64,6 +64,8 @@ func (d *stringListDoc) Set(name string, _ map[string]any) error {
 	return nil
 }
 
+func (d *stringListDoc) CopyFrom(_ Doc, name string) error { return d.Set(name, nil) }
+
 func (d *stringListDoc) Delete(name string) {
 	if i := d.find(name); i >= 0 {
 		d.items = append(d.items[:i], d.items[i+1:]...)

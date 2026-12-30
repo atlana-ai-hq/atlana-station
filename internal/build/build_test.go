@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -78,6 +79,9 @@ func jsonOf(t *testing.T, f File) map[string]any {
 func notes(r *Result) string { return strings.Join(r.Notes, "\n") }
 
 func TestClaudePlugin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	r, err := Build(pack(t), ClaudePlugin, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +119,9 @@ func TestClaudePlugin(t *testing.T) {
 }
 
 func TestCursorPlugin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	r, err := Build(pack(t), CursorPlugin, []manifest.Module{manifest.ModuleRules, manifest.ModuleHooks, manifest.ModuleMCP, manifest.ModuleAgents})
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +145,9 @@ func TestCursorPlugin(t *testing.T) {
 }
 
 func TestAgentPluginSpec(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	r, err := Build(pack(t), AgentPlugin, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +194,9 @@ func TestAgentPluginServer(t *testing.T) {
 }
 
 func TestHookFallbackFail(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	p := pack(t)
 	write(t, filepath.Join(p.Dir, "hooks", "guard", "hook.yaml"), "name: guard\nevent: pre_tool\nrun: ./run.sh\nfallback: fail\n", 0o644)
 	if _, err := Build(p, CursorPlugin, []manifest.Module{manifest.ModuleHooks}); err == nil || !strings.Contains(err.Error(), "fallback: fail") {
@@ -192,6 +205,9 @@ func TestHookFallbackFail(t *testing.T) {
 }
 
 func TestWriteOnlyReplacesOwnBuilds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	r, _ := Build(pack(t), ClaudePlugin, nil)
 	out := t.TempDir()
 	dst, err := Write(r, out, "test")
@@ -220,6 +236,9 @@ func TestWriteOnlyReplacesOwnBuilds(t *testing.T) {
 }
 
 func TestReadme(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	p := pack(t)
 	r, _ := Build(p, ClaudePlugin, nil)
 	got := string(files(r)["README.md"].Content)
@@ -239,6 +258,9 @@ func TestReadme(t *testing.T) {
 }
 
 func TestBuildCommands(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hooks are shell scripts, which Windows can't run")
+	}
 	r, _ := Build(pack(t), ClaudePlugin, nil)
 	if c := string(files(r)["commands/greet.md"].Content); !strings.Contains(c, "description: Says hi.") || !strings.Contains(c, "$ARGUMENTS") {
 		t.Fatalf("claude:\n%s", c)

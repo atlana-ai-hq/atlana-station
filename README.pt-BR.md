@@ -24,7 +24,7 @@ O Atlana resolve isso com três peças:
 | Sistema | Como instalar |
 |---|---|
 | macOS | `go install` (abaixo). O binário do release ainda não é assinado pela Apple, e o Gatekeeper bloqueia a execução. Não remova a quarentena para contornar. |
-| Linux e Windows | `go install` ou o binário do [release](https://github.com/atlana-ai-hq/atlana-station/releases/latest) (confira com `checksums.txt`) |
+| Linux e Windows | `go install` ou o binário do [release](https://github.com/atlana-ai-hq/atlana-station/releases/latest) (confira com `checksums.txt`). No Windows, packs com hooks são recusados: hooks são scripts de shell |
 
 Com Go 1.27.5+:
 
@@ -48,9 +48,12 @@ station install packs/hello --only skills --agent cursor,claude
 
 station status                         # o que está instalado e se alguém editou
 station uninstall hello                # remove exatamente o que o lock registrou
+station repair                         # conclui um install/uninstall interrompido
 ```
 
-Flags de `install` e `uninstall`:
+Se um install ou uninstall for morto no meio, ou o `atlana.lock` corromper, o `status` avisa e os comandos que gravam se recusam até você rodar `station repair` (com `--scope project` num projeto). Ele mostra o plano antes, só conclui o que foi começado e nunca sobrescreve suas edições: avisa quais são e sai com código 3. Num projeto, adicione `.atlana.lock.*` ao `.gitignore`; esses arquivos são estado local ([ADR 0025](docs/adr/0025-recoverable-installations.md)).
+
+Flags de `install` e `uninstall` (`repair` aceita `--scope`, `--dry-run`, `--yes` e `--lock-timeout`):
 
 | Flag | O que faz |
 |---|---|
@@ -59,6 +62,7 @@ Flags de `install` e `uninstall`:
 | `--scope user\|project` | `~` (padrão) ou o diretório atual |
 | `--dry-run` | só mostra o plano |
 | `--yes` | aplica sem perguntar |
+| `--lock-timeout 60s` | quanto esperar enquanto outro processo do station altera o mesmo escopo: uma duração, `0` (falha na hora) ou `none` (espera para sempre). Padrão: para sempre num terminal; `60s` sem terminal ou com `--yes` |
 
 Exemplo de plano, com `ATLANA_LANG=pt-BR` (ou um locale `pt_*`); sem isso, as mensagens saem em inglês:
 

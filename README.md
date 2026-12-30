@@ -24,7 +24,7 @@ Atlana fixes that with three pieces:
 | System | How |
 |---|---|
 | macOS | `go install` (below). The release binary isn't signed by Apple yet, so Gatekeeper blocks it. Don't remove the quarantine flag to work around it. |
-| Linux and Windows | `go install`, or the binary from the [latest release](https://github.com/atlana-ai-hq/atlana-station/releases/latest) (check it against `checksums.txt`) |
+| Linux and Windows | `go install`, or the binary from the [latest release](https://github.com/atlana-ai-hq/atlana-station/releases/latest) (check it against `checksums.txt`). On Windows, packs with hooks are refused: hooks are shell scripts |
 
 With Go 1.27.5+:
 
@@ -48,9 +48,12 @@ station install packs/hello --only skills --agent cursor,claude
 
 station status                         # what is installed and whether someone edited it
 station uninstall hello                # remove exactly what the lock recorded
+station repair                         # finish an interrupted install/uninstall
 ```
 
-`install` and `uninstall` flags:
+If an install or uninstall is killed halfway, or `atlana.lock` gets corrupted, `status` warns and the commands that write refuse until you run `station repair` (with `--scope project` for a project). It shows its plan first, only finishes what was started, and never overwrites your edits: it reports them and exits 3. In a project, add `.atlana.lock.*` to `.gitignore`; those files are local state ([ADR 0025](docs/adr/0025-recoverable-installations.md)).
+
+`install` and `uninstall` flags (`repair` takes `--scope`, `--dry-run`, `--yes` and `--lock-timeout`):
 
 | Flag | What it does |
 |---|---|
@@ -59,6 +62,7 @@ station uninstall hello                # remove exactly what the lock recorded
 | `--scope user\|project` | `~` (default) or the current directory |
 | `--dry-run` | only show the plan |
 | `--yes` | apply without asking |
+| `--lock-timeout 60s` | how long to wait while another station process changes the same scope: a duration, `0` (fail at once) or `none` (wait forever). Default: forever in a terminal; `60s` without one or with `--yes` |
 
 Example plan (set `ATLANA_LANG=pt-BR` for messages in Portuguese):
 

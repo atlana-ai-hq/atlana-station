@@ -3,18 +3,37 @@
 package lockfile
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
+	"github.com/atlana-ai-hq/atlana-station/internal/durable"
 	"github.com/atlana-ai-hq/atlana-station/internal/i18n"
 )
 
 // FileName is the lockfile's name.
 const FileName = "atlana.lock"
+
+// Local state next to the lockfile (ADR 0025).
+const (
+	guardName   = ".atlana.lock.lck"     // locked by the process that changes the scope
+	backupName  = ".atlana.lock.bak"     // the last good lockfile
+	pendingName = ".atlana.lock.pending" // a change that hasn't finished
+)
+
+// ErrCorrupt means the lockfile isn't valid JSON (an empty file isn't either).
+var ErrCorrupt = i18n.Sentinel("the lockfile is corrupted")
+
+type corruptError struct{ msg string }
+
+func (e *corruptError) Error() string        { return e.msg }
+func (e *corruptError) Is(target error) bool { return target == ErrCorrupt }
 
 // SchemaVersion is the version of the lockfile format.
 const SchemaVersion = 1
@@ -70,23 +89,119 @@ func UserPath(home, xdgConfigHome string) string {
 // ProjectPath returns the project lockfile.
 func ProjectPath(workDir string) string { return filepath.Join(workDir, FileName) }
 
+// GuardPath returns the file to lock before changing the lockfile at path.
+func GuardPath(path string) string { return filepath.Join(filepath.Dir(path), guardName) }
+
+// BackupPath returns the copy of the last good lockfile at path.
+func BackupPath(path string) string { return filepath.Join(filepath.Dir(path), backupName) }
+
+// PendingPath returns the record of an unfinished change to the lockfile at path.
+func PendingPath(path string) string { return filepath.Join(filepath.Dir(path), pendingName) }
+
+// TempPrefix starts the name of the temp files of the scope whose lockfile is
+// at path. Two scopes can write to the same folder, and cleaning up after one
+// must not touch the other's files.
+func TempPrefix(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return durable.TempPrefix + hex.EncodeToString(sum[:4]) + "-"
+}
+
 // Load reads the lockfile; if it doesn't exist, it returns an empty lock.
 func Load(path string) (*Lock, error) {
+	l, _, err := LoadBase(path)
+	return l, err
+}
+
+// LoadBase is Load plus the SHA256 of the bytes it read ("" if there's no
+// lockfile), which tells later whether the lockfile changed. With ErrCorrupt
+// the hash is still returned.
+func LoadBase(path string) (*Lock, string, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return &Lock{Version: SchemaVersion}, nil
+		return &Lock{Version: SchemaVersion}, "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	l, err := parse(path, raw)
+	return l, Sum(raw), err
+}
+
+// LoadBackup reads the backup of the lockfile at path, if there's a usable one.
+func LoadBackup(path string) (*Lock, bool) {
+	raw, err := os.ReadFile(BackupPath(path))
+	if err != nil {
+		return nil, false
+	}
+	l, err := parse(path, raw)
+	return l, err == nil
+}
+
+// Sum is the SHA256 LoadBase returns.
+func Sum(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func parse(path string, raw []byte) (*Lock, error) {
+	if len(raw) == 0 {
+		return nil, &corruptError{i18n.Sprintf("%s is empty", path)}
 	}
 	l := &Lock{}
 	if err := json.Unmarshal(raw, l); err != nil {
-		return nil, fmt.Errorf("%s corrompido: %w", path, err)
+		return nil, &corruptError{i18n.Sprintf("%s is corrupted: %v", path, err)}
 	}
 	if l.Version != SchemaVersion {
 		return nil, i18n.Errorf("%s: unsupported lockfile version %d (expected %d)", path, l.Version, SchemaVersion)
 	}
 	return l, nil
+}
+
+// Clone returns a deep copy.
+func (l *Lock) Clone() *Lock {
+	out := &Lock{Version: l.Version, Entries: slices.Clone(l.Entries), Created: slices.Clone(l.Created)}
+	for i := range out.Entries {
+		out.Entries[i] = out.Entries[i].Clone()
+	}
+	return out
+}
+
+// Clone returns a deep copy.
+func (e Entry) Clone() Entry {
+	e.Files, e.Keys = slices.Clone(e.Files), slices.Clone(e.Keys)
+	return e
+}
+
+// Hash returns what the entry records for an item (key "" = the whole file).
+func (e Entry) Hash(path, key string) (string, bool) {
+	for _, f := range e.Files {
+		if key == "" && f.Path == path {
+			return f.SHA256, true
+		}
+	}
+	for _, k := range e.Keys {
+		if key != "" && k.Path == path && k.Name == key {
+			return k.SHA256, true
+		}
+	}
+	return "", false
+}
+
+// Drop takes an item (key "" = the whole file) out of the entry.
+func (e *Entry) Drop(path, key string) {
+	if key == "" {
+		e.Files = slices.DeleteFunc(e.Files, func(f File) bool { return f.Path == path })
+	} else {
+		e.Keys = slices.DeleteFunc(e.Keys, func(k Key) bool { return k.Path == path && k.Name == key })
+	}
+}
+
+// Drop takes an item away from all its owners, and deletes the entries it empties.
+func (l *Lock) Drop(path, key string) {
+	l.Entries = slices.DeleteFunc(l.Entries, func(e Entry) bool { _, owns := e.Hash(path, key); return owns && len(e.Files)+len(e.Keys) == 1 })
+	for i := range l.Entries {
+		l.Entries[i].Drop(path, key)
+	}
 }
 
 // Find returns the entry with the key, if any.
@@ -178,8 +293,51 @@ func (l *Lock) KeyOwners(path, name string) []string {
 	return keys
 }
 
-// Save writes the lockfile atomically and sorted (stable diffs).
-func (l *Lock) Save(path string) error {
+// each visits every record of an item: the file at path (key "") or the key in it.
+func (l *Lock) each(path, key string, visit func(entry string, sum *string)) {
+	for i := range l.Entries {
+		e := &l.Entries[i]
+		for j := range e.Files {
+			if key == "" && e.Files[j].Path == path {
+				visit(e.Key(), &e.Files[j].SHA256)
+			}
+		}
+		for j := range e.Keys {
+			if key != "" && e.Keys[j].Path == path && e.Keys[j].Name == key {
+				visit(e.Key(), &e.Keys[j].SHA256)
+			}
+		}
+	}
+}
+
+// Recorded says whether any owner of the item (key "" = the whole file) records
+// sum, i.e. whether that content is known to be atlana's. One owner's record is
+// enough: in older lockfiles the other owners' hashes may be stale.
+func (l *Lock) Recorded(path, key, sum string) bool {
+	found := false
+	l.each(path, key, func(_ string, s *string) { found = found || *s == sum })
+	return found
+}
+
+// SetHash makes every owner of the item (key "" = the whole file) record sum.
+func (l *Lock) SetHash(path, key, sum string) {
+	l.each(path, key, func(_ string, s *string) { *s = sum })
+}
+
+// HashOutside returns the hash that an owner not in entries records for the
+// item, "" if there's no such owner.
+func (l *Lock) HashOutside(path, key string, entries map[string]bool) string {
+	out := ""
+	l.each(path, key, func(entry string, s *string) {
+		if out == "" && !entries[entry] {
+			out = *s
+		}
+	})
+	return out
+}
+
+// Bytes returns the file's content, sorted (stable diffs).
+func (l *Lock) Bytes() ([]byte, error) {
 	l.Version = SchemaVersion
 	sort.Slice(l.Entries, func(i, j int) bool { return l.Entries[i].Key() < l.Entries[j].Key() })
 	for i := range l.Entries {
@@ -195,26 +353,41 @@ func (l *Lock) Save(path string) error {
 	}
 	raw, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	raw = append(raw, '\n')
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".atlana.lock-*")
+	return append(raw, '\n'), nil
+}
+
+// Save writes the lockfile atomically and durably, after a backup of the one it replaces.
+func (l *Lock) Save(path string) error {
+	raw, err := l.Bytes()
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
+	if err := Backup(path); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	return durable.WriteFile(path, TempPrefix(path), bytes.NewReader(raw), 0o644)
+}
+
+// Backup copies the lockfile at path to its backup. Without a valid lockfile
+// it does nothing, so a corrupt one never replaces a good backup.
+func Backup(path string) error {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if _, err := parse(path, raw); err != nil {
+		return nil
+	}
+	if old, err := os.ReadFile(BackupPath(path)); err == nil && bytes.Equal(old, raw) {
+		return nil
+	}
+	return durable.WriteFile(BackupPath(path), TempPrefix(path), bytes.NewReader(raw), 0o644)
 }

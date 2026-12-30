@@ -30,14 +30,15 @@ func (a *App) catalogueSources() []string {
 	return out
 }
 
-func (a *App) loadCatalogues() ([]constellations.Loaded, error) {
-	f := a.fetcher()
-	return constellations.Load(f.Fetch, a.catalogueSources())
+// loadCatalogues locks each catalogue's repo only until it has been read.
+func (a *App) loadCatalogues(lk *locks) ([]constellations.Loaded, error) {
+	defer lk.releaseRepo()
+	return constellations.Load(a.lockedFetch(lk), a.catalogueSources())
 }
 
 // resolveConstellation installs a pack by its catalogue name.
-func (a *App) resolveConstellation(name string) (string, string, error) {
-	cats, err := a.loadCatalogues()
+func (a *App) resolveConstellation(name string, lk *locks) (string, string, error) {
+	cats, err := a.loadCatalogues(lk)
 	if err != nil {
 		return "", "", err
 	}
@@ -53,7 +54,7 @@ func (a *App) resolveConstellation(name string) (string, string, error) {
 		return "", "", err
 	}
 	fmt.Fprintln(a.Stdout, i18n.Sprintf("%s is in %s; its content is untrusted, so read the plan before applying it.", found.Name, found.Catalogue))
-	return a.fetch(o)
+	return a.fetch(o, lk)
 }
 
 func (a *App) constellationsCmd(args []string) error {
@@ -80,7 +81,11 @@ func (a *App) constellationsSearch(args []string) error {
 	if *kind != "" && *kind != constellations.KindMoon && *kind != constellations.KindPack {
 		return i18n.Errorf("%w: --kind is moon or pack", ErrUsage)
 	}
-	cats, err := a.loadCatalogues()
+	lk, err := a.newLocks(planFlags{})
+	if err != nil {
+		return err
+	}
+	cats, err := a.loadCatalogues(lk)
 	if err != nil {
 		return err
 	}
@@ -120,10 +125,15 @@ func (a *App) constellationsCheck(args []string) error {
 	}
 	var fetch constellations.Fetch
 	if !*offline {
-		f := a.fetcher()
+		lk, err := a.newLocks(planFlags{})
+		if err != nil {
+			return err
+		}
+		defer lk.release()
+		locked := a.lockedFetch(lk)
 		fetch = func(o source.Origin) (source.Result, error) {
 			fmt.Fprintln(a.Stderr, i18n.Sprintf("Fetching %s…", o))
-			return f.Fetch(o)
+			return locked(o)
 		}
 	}
 	problems := constellations.Check(b, filepath.Dir(file), fetch)
