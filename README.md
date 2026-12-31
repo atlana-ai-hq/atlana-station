@@ -162,7 +162,7 @@ Run `station validate packs/hello` before opening a PR. The full schema is in [`
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Architecture decisions live in [`docs/adr/`](docs/adr/), and instructions for coding agents in [`AGENTS.md`](AGENTS.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Which versions of Station, Moons and Basalto work together is in [compatibility](docs/compatibility.md). Architecture decisions live in [`docs/adr/`](docs/adr/), and instructions for coding agents in [`AGENTS.md`](AGENTS.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
