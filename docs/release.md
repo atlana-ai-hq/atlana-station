@@ -9,6 +9,7 @@ go test -race ./...
 go run ./cmd/station validate packs
 go run ./cmd/station validate templates
 go run ./cmd/station scan .      # private names and private packs
+scripts/ci.sh compat            # with the released Moons, Basalto and Constellations
 ```
 
 CI also runs **gitleaks** for secrets.
@@ -58,6 +59,7 @@ Without signing and notarization, Gatekeeper blocks the downloaded binary on mac
 
 - A `vX.Y.Z` tag on `main`, in SemVer. Conventional Commits messages build the changelog.
 - `go install github.com/atlana-ai-hq/atlana-station/cmd/station@vX.Y.Z` keeps working without a release.
+- After a release, move the `current` set in `compat/versions.json` to it ([compatibility](compatibility.md)).
 
 ## Translations
 
