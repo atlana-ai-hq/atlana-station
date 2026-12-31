@@ -23,7 +23,7 @@ type AgentsAdapter interface {
 // HooksAdapter is implemented by adapters that wire native hooks.
 //
 // For each event used, atlana registers one entry that calls
-// `atlana hook dispatch`; the dispatcher runs the scripts (ADR 0005).
+// `station hook dispatch`; the dispatcher runs the scripts (ADR 0005).
 type HooksAdapter interface {
 	HooksConfig(scope Scope, env Env) (ConfigFile, error)
 	// HookEvent translates the canonical event (pre_tool…) to the native one.

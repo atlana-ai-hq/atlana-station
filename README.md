@@ -26,13 +26,17 @@ Atlana fixes that with three pieces:
 | macOS | `go install` (below). The release binary isn't signed by Apple yet, so Gatekeeper blocks it. Don't remove the quarantine flag to work around it. |
 | Linux and Windows | `go install`, or the binary from the [latest release](https://github.com/atlana-ai-hq/atlana-station/releases/latest) (check it against `checksums.txt`). On Windows, packs with hooks are refused: hooks are shell scripts |
 
-With Go 1.27.5+:
+With Go 1.21 or later, which downloads the Go version Station needs:
 
 ```bash
 go install github.com/atlana-ai-hq/atlana-station/cmd/station@latest
 ```
 
-`brew install --cask atlana-ai-hq/tap/station` will be the recommended way on macOS once the binary is signed and notarized.
+On Linux, `brew install --cask atlana-ai-hq/tap/station` works too. On macOS it will be the recommended way once the binary is signed and notarized.
+
+The command was called `atlana` before v0.1.19. `go install` gives you only `station`; the binaries still have `atlana` too, which prints a warning and will be removed.
+
+**To remove Station**, first run `station status` and `station uninstall <pack>` for each pack, then delete the `station` program. Its lock and settings are in `~/.config/atlana`, and its cache in `~/.cache/atlana`.
 
 ## Usage
 
@@ -75,9 +79,9 @@ Summary: 2 create · lock: ~/.config/atlana/atlana.lock
 
 ### As an MCP server
 
-`station mcp` is an MCP server over stdio, so an agent can call atlana itself. Its tools are read-only: `doctor`, `validate`, `status`, `plan_install`, `plan_uninstall`, `registry_list` and `scan`. The two `plan_*` tools only run with `--dry-run`; applying a plan is always the user's step in the terminal.
+`station mcp` is an MCP server over stdio, so an agent can call Station itself. Its tools are read-only: `doctor`, `validate`, `status`, `plan_install`, `plan_uninstall`, `registry_list` and `scan`. The two `plan_*` tools only run with `--dry-run`; applying a plan is always the user's step in the terminal.
 
-To register it in every detected agent that takes MCP, install the `atlana-mcp` pack (`atlana` must be on the PATH the agent sees):
+To register it in every detected agent that takes MCP, install the `atlana-mcp` pack (`station` must be on the PATH the agent sees):
 
 ```bash
 station install packs/atlana-mcp --only mcp
@@ -98,18 +102,18 @@ station new moon hello --provider claude --purpose "A first moon to try." --task
 The `authoring` pack teaches your agent to create moons, skills and packs:
 
 ```bash
-station install github:atlana-ai-hq/atlana//packs/authoring@v0.1.15
+station install github:atlana-ai-hq/atlana-station//packs/authoring@v0.1.29
 ```
 
-Then ask your agent: "create a moon", "create a skill" or "create a pack". It can also save a copy in your own packs repo, on a new branch with one commit; it never pushes. Tell atlana where that repo lives first:
+Then ask your agent: "create a moon", "create a skill" or "create a pack". It can also save a copy in your own packs repo, on a new branch with one commit; it never pushes. Tell Station where that repo lives first:
 
 ```bash
 station registry add my-packs github:you/packs --path ~/code/packs
 ```
 
-### atlana and moons
+### Station and Moons
 
-atlana creates, checks and shares moons. [moons](https://atlana-website.vercel.app/moons) runs them: chat, providers, keys and usage. They are separate programs, so your keys and the runtime stay out of atlana. If moons is installed, `station moons …` runs it for you with the same arguments, for example `station moons`, `station moons usage` or `station moons login claude`. Without moons, it prints where to get it.
+Station creates, checks and shares moons. [moons](https://atlana-website.vercel.app/moons) runs them: chat, providers, keys and usage. They are separate programs, so your keys and the runtime stay out of Station. If moons is installed, `station moons …` runs it for you with the same arguments, for example `station moons`, `station moons usage` or `station moons login claude`. Without moons, it prints where to get it.
 
 `station validate` checks the whole moons/v1 format, including `provider: openrouter` (API key only) and `fallback:`, a list of up to 5 backup models with the same `provider`, `auth`, `model` and `endpoint` rules as the main model.
 

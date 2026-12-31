@@ -196,7 +196,7 @@ type RulesConfigAdapter interface {
 
 // PluginHooksAdapter is implemented by agents whose hooks are code plugins, not
 // config items: atlana generates one plugin per pack that calls
-// `atlana hook dispatch --pack <pack>` (ADR 0011).
+// `station hook dispatch --pack <pack>` (ADR 0011).
 type PluginHooksAdapter interface {
 	HookEvent(event string) (string, bool)
 	ToolCategory(native string) string
@@ -291,7 +291,7 @@ func (opencode) HookPlugin(pack, exe, dir string, events []string) (string, []by
     timeout: 120000,
   });
   if (block && r.status === 2) {
-    throw new Error((r.stderr || "").trim() || "action denied by an atlana hook (" + event + ")");
+    throw new Error((r.stderr || "").trim() || "action denied by a station hook (" + event + ")");
   }
 }
 

@@ -4,7 +4,7 @@ Thanks for helping. Issues and pull requests are welcome in English or Portugues
 
 ## Before you start
 
-- **Bugs:** open an issue with the bug template. Include `atlana version`, your OS, the agent, and the plan output (`--dry-run`).
+- **Bugs:** open an issue with the bug template. Include `station version`, your OS, the agent, and the plan output (`--dry-run`).
 - **New agent or module:** open an issue first with the "New agent" template, so we can agree on the format before you write the adapter.
 - **Security problems:** don't open a public issue; see [SECURITY.md](SECURITY.md).
 
