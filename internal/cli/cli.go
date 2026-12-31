@@ -334,7 +334,7 @@ func (a *App) install(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return i18n.Errorf("%w: use `atlana install <pack-path> [flags]`", ErrUsage)
+		return i18n.Errorf("%w: use `station install <pack-path> [flags]`", ErrUsage)
 	}
 	scope, err := adapter.ParseScope(pf.scope)
 	if err != nil {
@@ -396,7 +396,7 @@ func (a *App) uninstall(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return i18n.Errorf("%w: use `atlana uninstall <pack-name> [flags]`", ErrUsage)
+		return i18n.Errorf("%w: use `station uninstall <pack-name> [flags]`", ErrUsage)
 	}
 	scope, err := adapter.ParseScope(pf.scope)
 	if err != nil {
@@ -443,7 +443,7 @@ func (a *App) resolveAgents(ids []string) ([]adapter.Adapter, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, i18n.New("no agent detected; use --agent (see `atlana doctor`)")
+		return nil, i18n.New("no agent detected; use --agent (see `station doctor`)")
 	}
 	return out, nil
 }
@@ -685,7 +685,7 @@ func (a *App) resolvePack(ref string, lk *locks) (string, string, error) {
 		if !strings.Contains(ref, "//") {
 			return a.resolveConstellation(ref, lk)
 		}
-		return "", "", i18n.Errorf("%q is not a directory, a github: source or a registry name (see `atlana registry list`)", ref)
+		return "", "", i18n.Errorf("%q is not a directory, a github: source or a registry name (see `station registry list`)", ref)
 	}
 	return a.fetch(o, lk)
 }
@@ -731,7 +731,7 @@ func (a *App) registryPath() string {
 }
 
 func (a *App) registry(args []string) error {
-	use := i18n.T("use `atlana registry list [--all] [--json] | add <name> <source> [--private] [--path <dir>] | remove <name>`")
+	use := i18n.T("use `station registry list [--all] [--json] | add <name> <source> [--private] [--path <dir>] | remove <name>`")
 	if len(args) == 0 {
 		return fmt.Errorf("%w: %s", ErrUsage, use)
 	}
@@ -861,7 +861,7 @@ func (a *App) scan(args []string) error {
 	show := fs.Bool("show", false, "show the name found (don't use in public CI: the log is public)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil || len(pos) > 1 {
-		return i18n.Errorf("%w: use `atlana scan [path] [--show]`", ErrUsage)
+		return i18n.Errorf("%w: use `station scan [path] [--show]`", ErrUsage)
 	}
 	root := a.Env.WorkDir
 	if len(pos) == 1 {
@@ -900,7 +900,7 @@ func (a *App) scan(args []string) error {
 }
 
 func (a *App) build(args []string) error {
-	use := i18n.T("use `atlana build <pack> --target claude-plugin,cursor-plugin [--out dist] [--only skills,hooks]`")
+	use := i18n.T("use `station build <pack> --target claude-plugin,cursor-plugin [--out dist] [--only skills,hooks]`")
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	targets := fs.String("target", "", "comma-separated targets")

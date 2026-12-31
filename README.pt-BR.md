@@ -26,13 +26,17 @@ O Atlana resolve isso com três peças:
 | macOS | `go install` (abaixo). O binário do release ainda não é assinado pela Apple, e o Gatekeeper bloqueia a execução. Não remova a quarentena para contornar. |
 | Linux e Windows | `go install` ou o binário do [release](https://github.com/atlana-ai-hq/atlana-station/releases/latest) (confira com `checksums.txt`). No Windows, packs com hooks são recusados: hooks são scripts de shell |
 
-Com Go 1.27.5+:
+Com Go 1.21 ou mais novo, que baixa a versão do Go que o Station precisa:
 
 ```bash
 go install github.com/atlana-ai-hq/atlana-station/cmd/station@latest
 ```
 
-O `brew install --cask atlana-ai-hq/tap/station` volta a ser recomendado quando o binário de macOS for assinado e notarizado ([docs/release.md](docs/release.md#secrets)).
+No Linux, `brew install --cask atlana-ai-hq/tap/station` também funciona. No macOS, ele será o jeito recomendado quando o binário de macOS for assinado e notarizado ([docs/release.md](docs/release.md#secrets)).
+
+O comando se chamava `atlana` antes da v0.1.19. O `go install` traz só o `station`; os binários ainda têm o `atlana`, que mostra um aviso e será removido.
+
+**Para remover o Station**, primeiro rode `station status` e `station uninstall <pack>` para cada pack, e depois apague o programa `station`. O lock e as configurações ficam em `~/.config/atlana`, e o cache em `~/.cache/atlana`.
 
 ## Uso
 
@@ -75,9 +79,9 @@ Resumo: 2 criar · lock: ~/.config/atlana/atlana.lock
 
 ### Como servidor MCP
 
-`station mcp` é um servidor MCP via stdio, para um agente chamar o próprio atlana. As tools são só leitura: `doctor`, `validate`, `status`, `plan_install`, `plan_uninstall`, `registry_list` e `scan`. As duas `plan_*` só rodam com `--dry-run`; aplicar um plano é sempre um passo do usuário no terminal.
+`station mcp` é um servidor MCP via stdio, para um agente chamar o próprio Station. As tools são só leitura: `doctor`, `validate`, `status`, `plan_install`, `plan_uninstall`, `registry_list` e `scan`. As duas `plan_*` só rodam com `--dry-run`; aplicar um plano é sempre um passo do usuário no terminal.
 
-Para registrá-lo em todos os agentes detectados que aceitam MCP, instale o pack `atlana-mcp` (o `atlana` precisa estar no PATH que o agente enxerga):
+Para registrá-lo em todos os agentes detectados que aceitam MCP, instale o pack `atlana-mcp` (o `station` precisa estar no PATH que o agente enxerga):
 
 ```bash
 station install packs/atlana-mcp --only mcp
@@ -100,7 +104,7 @@ O `station validate` confere todo o formato moons/v1, incluindo `provider: openr
 O pack `authoring` ensina seu agente a criar moons, skills e packs:
 
 ```bash
-station install github:atlana-ai-hq/atlana//packs/authoring@v0.1.15
+station install github:atlana-ai-hq/atlana-station//packs/authoring@v0.1.29
 ```
 
 Depois peça ao agente: "create a moon", "create a skill" ou "create a pack". Ele também pode salvar uma cópia no seu próprio repositório de packs, numa branch nova com um commit; ele nunca faz push. Antes, diga ao atlana onde fica esse repositório:
@@ -109,9 +113,9 @@ Depois peça ao agente: "create a moon", "create a skill" ou "create a pack". El
 station registry add my-packs github:you/packs --path ~/code/packs
 ```
 
-### atlana e moons
+### Station e Moons
 
-O atlana cria, confere e compartilha moons. O [moons](https://atlana-website.vercel.app/moons) os roda: chat, provedores, chaves e uso. São programas separados, então suas chaves e o runtime ficam fora do atlana. Com o moons instalado, `station moons …` o roda para você com os mesmos argumentos, por exemplo `station moons`, `station moons usage` ou `station moons login claude`. Sem o moons, ele mostra onde baixar.
+O Station cria, confere e compartilha moons. O [moons](https://atlana-website.vercel.app/moons) os roda: chat, provedores, chaves e uso. São programas separados, então suas chaves e o runtime ficam fora do Station. Com o moons instalado, `station moons …` o roda para você com os mesmos argumentos, por exemplo `station moons`, `station moons usage` ou `station moons login claude`. Sem o moons, ele mostra onde baixar.
 
 ## Escrevendo um pack
 

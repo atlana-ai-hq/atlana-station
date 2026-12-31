@@ -17,10 +17,10 @@ type strList []string
 func (l *strList) String() string     { return strings.Join(*l, ",") }
 func (l *strList) Set(v string) error { *l = append(*l, v); return nil }
 
-// newCmd is `atlana new <kind>`; only moon exists for now.
+// newCmd is `station new <kind>`; only moon exists for now.
 func (a *App) newCmd(args []string) error {
 	if len(args) == 0 || args[0] != "moon" {
-		return i18n.Errorf("%w: use `atlana new moon <name> --provider … --purpose … --task …`", ErrUsage)
+		return i18n.Errorf("%w: use `station new moon <name> --provider … --purpose … --task …`", ErrUsage)
 	}
 	return a.newMoon(args[1:])
 }
@@ -48,7 +48,7 @@ func (a *App) newMoon(args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return i18n.Errorf("%w: use `atlana new moon <name> --provider … --purpose … --task …`", ErrUsage)
+		return i18n.Errorf("%w: use `station new moon <name> --provider … --purpose … --task …`", ErrUsage)
 	}
 	s.Name, s.Tasks, s.Channels = rest[0], tasks, channels
 	if p := s.Problems(); len(p) > 0 {

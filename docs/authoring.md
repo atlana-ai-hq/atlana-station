@@ -2,14 +2,14 @@
 
 > Leia em [português](authoring.pt-BR.md).
 
-A pack is a folder with an `atlana.yaml` and the content of each module. You write it once, and `atlana` installs it into each agent in that agent's format. Atlana doesn't ship ready-made skills: the content is yours.
+A pack is a folder with an `atlana.yaml` and the content of each module. You write it once, and `station` installs it into each agent in that agent's format. Atlana doesn't ship ready-made skills: the content is yours.
 
 ## 1. Start from the skeleton
 
 ```bash
 cp -R templates/pack ~/my-packs/my-pack
 cd ~/my-packs/my-pack
-atlana validate .
+station validate .
 ```
 
 The skeleton has one example of each module. Delete what you won't use, removing both the folder **and** its entry in `modules`.
@@ -20,7 +20,7 @@ The skeleton has one example of each module. Delete what you won't use, removing
 |---|---|
 | `name` | the pack's name: lowercase letters, digits and hyphens |
 | `version` | SemVer; bump it with every change you distribute |
-| `visibility` | `public` or `private`. `atlana scan` flags a `private` pack in a public repo |
+| `visibility` | `public` or `private`. `station scan` flags a `private` pack in a public repo |
 | `modules` | what the pack offers; only what's listed is installed |
 | `requires.env` | the **names** of the variables `mcp.json` uses. Never the values |
 | `targets` | `include`/`exclude` agents, e.g. `exclude: [grok]` |
@@ -44,11 +44,11 @@ The full spec is in [`spec/README.md`](../spec/README.md).
 ## 4. Test before publishing
 
 ```bash
-atlana validate .
-atlana install . --agent claude --scope project --dry-run   # see the plan
-atlana install . --agent claude --scope project --yes
-atlana status
-atlana uninstall my-pack --scope project --yes
+station validate .
+station install . --agent claude --scope project --dry-run   # see the plan
+station install . --agent claude --scope project --yes
+station status
+station uninstall my-pack --scope project --yes
 ```
 
 ## 5. Publish
@@ -56,9 +56,9 @@ atlana uninstall my-pack --scope project --yes
 Put the pack in a git repository (one repo can hold several packs in subfolders). Anyone with access installs it directly:
 
 ```bash
-atlana install github:your-username/your-packs//my-pack@v0.1.0
+station install github:your-username/your-packs//my-pack@v0.1.0
 ```
 
-Private repo? It works with your `gh auth login` or SSH, with no token in a file. For short names, use `atlana registry add`.
+Private repo? It works with your `gh auth login` or SSH, with no token in a file. For short names, use `station registry add`.
 
-Before making a repo public, run `atlana scan` (see [release.md](release.md#private-names)).
+Before making a repo public, run `station scan` (see [release.md](release.md#private-names)).

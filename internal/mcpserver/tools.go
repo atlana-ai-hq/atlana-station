@@ -41,7 +41,7 @@ var tools = []tool{
 	},
 	{
 		Name: "plan_install",
-		Description: "Preview the plan for installing a pack (same as `atlana install --dry-run`): which files would be " +
+		Description: "Preview the plan for installing a pack (same as `station install --dry-run`): which files would be " +
 			"created, updated or left alone in each agent. Never applies it. Remote github: sources are fetched into " +
 			"the ~/.cache/atlana cache to be read.",
 		Properties: map[string]prop{
@@ -63,7 +63,7 @@ var tools = []tool{
 	},
 	{
 		Name:        "plan_uninstall",
-		Description: "Preview what `atlana uninstall` would remove for a pack recorded in atlana.lock. Never applies it.",
+		Description: "Preview what `station uninstall` would remove for a pack recorded in atlana.lock. Never applies it.",
 		Properties: map[string]prop{
 			"pack":  {"string", "Pack name as shown by status."},
 			"agent": {"string", "Comma-separated agent ids. Default: every agent the pack is installed in."},

@@ -70,8 +70,8 @@ From `.claude/commands/<name>.md` (or `.cursor/commands/`) to `commands/<name>.m
 ## 8. Install and check
 
 ```bash
-atlana validate ~/my-packs/my-pack
-atlana install ~/my-packs/my-pack --dry-run
+station validate ~/my-packs/my-pack
+station install ~/my-packs/my-pack --dry-run
 ```
 
 The plan shows what will be created and the conflicts with what already exists. Resolve the conflicts (by deleting the old copy) and apply.

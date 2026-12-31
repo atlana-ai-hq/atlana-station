@@ -219,7 +219,7 @@ func Lookup(cats []Loaded, name string) (Found, error) {
 	}
 	switch len(hits) {
 	case 0:
-		return Found{}, i18n.Errorf("%s isn't in any catalogue; try `atlana constellations search %s`", name, want)
+		return Found{}, i18n.Errorf("%s isn't in any catalogue; try `station constellations search %s`", name, want)
 	case 1:
 		return hits[0], nil
 	}
