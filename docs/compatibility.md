@@ -10,11 +10,11 @@ Last verified on 2026-12-31. The versions come from [`compat/versions.json`](../
 
 | Set | Station | Moons | Basalto | Constellations | Checks |
 | --- | --- | --- | --- | --- | --- |
-| `current`: the latest releases, together | v0.1.29 | v0.12.0 | v0.2.0 | b7974fb | pack, catalogue, moons, memory, refusals, rollback |
-| `moons-minimum`: the oldest Station and Basalto for the current Moons | v0.1.28 | v0.12.0 | v0.1.0 | – | moons, memory |
-| `basalto-minimum`: the oldest Station for the current Basalto pack | v0.1.21 | – | v0.2.0 | – | pack |
-| `constellations-minimum`: the oldest Station for the current catalogue | v0.1.26 | – | – | b7974fb | catalogue |
-| `constellations-too-old`: a Station too old for the catalogue says so | v0.1.21 | – | – | b7974fb | catalogue-refused |
+| `current`: the latest releases, together | v0.1.29 | v0.12.1 | v0.3.0 | 7d10a4a | pack, catalogue, moons, memory, refusals, rollback |
+| `moons-minimum`: the oldest Station and Basalto for the current Moons | v0.1.28 | v0.12.1 | v0.1.0 | – | moons, memory |
+| `basalto-minimum`: the oldest Station for the current Basalto pack | v0.1.21 | – | v0.3.0 | – | pack |
+| `constellations-minimum`: the oldest Station for the current catalogue | v0.1.26 | – | – | 7d10a4a | catalogue |
+| `constellations-too-old`: a Station too old for the catalogue says so | v0.1.21 | – | – | 7d10a4a | catalogue-refused |
 
 - **`current`** is the latest release of each product, verified together.
 - **A minimum** is the oldest version these checks run with, not a recommendation. Older ones may work, but nobody checks them.
@@ -57,10 +57,9 @@ The owner decides what the format is and how it changes. The order of the releas
 | `basalto` commands `mcp`, `recall`, `brief` and `import moons`, and the MCP tools' names and inputs | Basalto | Moons, Basalto's pack | No version field: see below |
 | `station validate`, `constellations check` and `moons`, and their exit codes | Station | Moons, the catalogues' CI | No version field: see below |
 
-Two known gaps:
+**Unknown keys are refused.** A new optional key in a moon or in the catalogue makes older versions fail. So a key is only safe to use once the products that read it have a release that knows it.
 
-- **Unknown keys are refused.** A new optional key in a moon or in the catalogue makes older versions fail. So a key is only safe to use once the products that read it have a release that knows it.
-- **Basalto can't say its version yet.** Its MCP server reports `dev`, so other products can't check it.
+**Asking for a version:** `station --version`, `moons --version` and `basalto version`. Basalto before v0.3.0 has no such command, and its MCP server reports `dev`. Moons before v0.12.1 says `dev` after `go install`.
 
 ## Changing a shared format
 
@@ -100,9 +99,9 @@ Install the version you want, then restart the agents that are open:
 
 ```sh
 go install github.com/atlana-ai-hq/atlana-station/cmd/station@v0.1.28
-go install github.com/atlana-ai-hq/atlana-basalto/cmd/basalto@v0.1.1
+go install github.com/atlana-ai-hq/atlana-basalto/cmd/basalto@v0.2.0
 ```
 
 - **Station and Basalto:** nothing else to do. The `rollback` check covers these two versions.
-- **Going back brings the old problems back.** Basalto v0.1.1 stores some secrets that v0.2.0 redacts, and can lose events after a crash.
+- **Going back brings the old problems back.** Basalto before v0.2.0 stores some secrets that newer versions redact, and can lose events after a crash.
 - **Moons:** follow [its own steps](https://github.com/atlana-ai-hq/atlana-moons/blob/main/docs/mission-control.md#go-back), which also say what you lose. The checks here don't cover this.
