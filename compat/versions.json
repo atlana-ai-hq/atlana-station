@@ -6,17 +6,17 @@
       "name": "current",
       "about": "the latest releases, together",
       "station": "v0.1.29",
-      "moons": "v0.12.0",
-      "basalto": "v0.2.0",
-      "constellations": "b7974fb52a28ba3ccf5e2abe1b5fc02b5f84f28b",
-      "back_to": {"station": "v0.1.28", "basalto": "v0.1.1"},
+      "moons": "v0.12.1",
+      "basalto": "v0.3.0",
+      "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
+      "back_to": {"station": "v0.1.28", "basalto": "v0.2.0"},
       "checks": ["pack", "catalogue", "moons", "memory", "refusals", "rollback"]
     },
     {
       "name": "moons-minimum",
       "about": "the oldest Station and Basalto for the current Moons",
       "station": "v0.1.28",
-      "moons": "v0.12.0",
+      "moons": "v0.12.1",
       "basalto": "v0.1.0",
       "checks": ["moons", "memory"]
     },
@@ -24,21 +24,21 @@
       "name": "basalto-minimum",
       "about": "the oldest Station for the current Basalto pack",
       "station": "v0.1.21",
-      "basalto": "v0.2.0",
+      "basalto": "v0.3.0",
       "checks": ["pack"]
     },
     {
       "name": "constellations-minimum",
       "about": "the oldest Station for the current catalogue",
       "station": "v0.1.26",
-      "constellations": "b7974fb52a28ba3ccf5e2abe1b5fc02b5f84f28b",
+      "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
       "checks": ["catalogue"]
     },
     {
       "name": "constellations-too-old",
       "about": "a Station too old for the catalogue says so",
       "station": "v0.1.21",
-      "constellations": "b7974fb52a28ba3ccf5e2abe1b5fc02b5f84f28b",
+      "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
       "checks": ["catalogue-refused"]
     }
   ]
