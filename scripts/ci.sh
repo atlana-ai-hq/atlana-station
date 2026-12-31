@@ -44,13 +44,13 @@ run_test() {
 	# -count=1: caching the result means hashing every file the recovery
 	# tests opened, which takes longer than running them.
 	go test -count=1 -race -cover ./...
-	step "atlana validate packs and templates"
+	step "station validate packs and templates"
 	go run ./cmd/station validate packs
 	go run ./cmd/station validate templates
 }
 
 run_scan() {
-	step "atlana scan"
+	step "station scan"
 	go run ./cmd/station scan .
 	step "gitleaks"
 	if [ -n "${GITHUB_ACTIONS:-}" ] && ! command -v gitleaks >/dev/null; then
@@ -79,6 +79,13 @@ run_compat() {
 run_newest() {
 	step "the newest releases together"
 	go run ./compat --set newest
+}
+
+# The latest release, installed as the README says. Not in the default steps:
+# it tests what is published, not this checkout.
+run_install() {
+	step "install the latest release ($(go env GOOS))"
+	go run ./installcheck
 }
 
 run_release() {
@@ -116,8 +123,8 @@ steps=("$@")
 [ ${#steps[@]} -gt 0 ] || steps=(lint test scan compat release vuln linux)
 for s in "${steps[@]}"; do
 	case $s in
-	lint | test | scan | compat | newest | release | vuln | linux) "run_$s" ;;
-	*) echo "unknown step $s: use lint, test, scan, compat, newest, release, vuln or linux" >&2; exit 2 ;;
+	lint | test | scan | compat | newest | install | release | vuln | linux) "run_$s" ;;
+	*) echo "unknown step $s: use lint, test, scan, compat, newest, install, release, vuln or linux" >&2; exit 2 ;;
 	esac
 done
 printf '\nci: passed: %s\n' "${steps[*]}"
