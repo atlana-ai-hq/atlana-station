@@ -14,7 +14,7 @@ import (
 	"github.com/atlana-ai-hq/atlana-station/internal/i18n"
 )
 
-// Spec is a new moon, from `atlana new moon` flags. The flags and the file
+// Spec is a new moon, from `station new moon` flags. The flags and the file
 // they make match `moons new <name>` in atlana-moons byte for byte; both
 // repos keep testdata/new-moon/hello.yaml to hold them together.
 type Spec struct {

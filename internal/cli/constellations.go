@@ -59,7 +59,7 @@ func (a *App) resolveConstellation(name string, lk *locks) (string, string, erro
 
 func (a *App) constellationsCmd(args []string) error {
 	if len(args) == 0 {
-		return i18n.Errorf("%w: use `atlana constellations search|check`", ErrUsage)
+		return i18n.Errorf("%w: use `station constellations search|check`", ErrUsage)
 	}
 	switch args[0] {
 	case "search":
@@ -67,7 +67,7 @@ func (a *App) constellationsCmd(args []string) error {
 	case "check":
 		return a.constellationsCheck(args[1:])
 	}
-	return i18n.Errorf("%w: use `atlana constellations search|check`", ErrUsage)
+	return i18n.Errorf("%w: use `station constellations search|check`", ErrUsage)
 }
 
 func (a *App) constellationsSearch(args []string) error {
@@ -110,7 +110,7 @@ func (a *App) constellationsCheck(args []string) error {
 	offline := fs.Bool("offline", false, i18n.T("check the format and in-repo entries only; download nothing"))
 	pos, err := parseInterspersed(fs, args)
 	if err != nil || len(pos) > 1 {
-		return i18n.Errorf("%w: use `atlana constellations check [constellations.json] [--offline]`", ErrUsage)
+		return i18n.Errorf("%w: use `station constellations check [constellations.json] [--offline]`", ErrUsage)
 	}
 	file := constellations.File
 	if len(pos) == 1 {

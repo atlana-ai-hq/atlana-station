@@ -2,14 +2,14 @@
 
 > Tradução em português. A versão de referência é a [em inglês](authoring.md).
 
-Um pack é uma pasta com um `atlana.yaml` e o conteúdo de cada módulo. Você escreve uma vez e o `atlana` instala em cada agente, no formato dele. O Atlana não traz skills prontas: o conteúdo é seu.
+Um pack é uma pasta com um `atlana.yaml` e o conteúdo de cada módulo. Você escreve uma vez e o `station` instala em cada agente, no formato dele. O Atlana não traz skills prontas: o conteúdo é seu.
 
 ## 1. Comece pelo esqueleto
 
 ```bash
 cp -R templates/pack ~/meus-packs/meu-pack
 cd ~/meus-packs/meu-pack
-atlana validate .
+station validate .
 ```
 
 O esqueleto tem um exemplo de cada módulo. Apague o que não for usar, tirando a pasta **e** a entrada em `modules`.
@@ -20,7 +20,7 @@ O esqueleto tem um exemplo de cada módulo. Apague o que não for usar, tirando 
 |---|---|
 | `name` | nome do pack: minúsculas, números e hífens |
 | `version` | SemVer; suba a cada mudança que você distribuir |
-| `visibility` | `public` ou `private`. `atlana scan` acusa pack `private` num repo público |
+| `visibility` | `public` ou `private`. `station scan` acusa pack `private` num repo público |
 | `modules` | o que o pack oferece; só o que está listado é instalado |
 | `requires.env` | **nomes** das variáveis que o `mcp.json` usa. Nunca os valores |
 | `targets` | `include`/`exclude` de agentes, ex.: `exclude: [grok]` |
@@ -44,11 +44,11 @@ A spec completa está em [`spec/README.pt-BR.md`](../spec/README.pt-BR.md).
 ## 4. Teste antes de publicar
 
 ```bash
-atlana validate .
-atlana install . --agent claude --scope project --dry-run   # veja o plano
-atlana install . --agent claude --scope project --yes
-atlana status
-atlana uninstall meu-pack --scope project --yes
+station validate .
+station install . --agent claude --scope project --dry-run   # veja o plano
+station install . --agent claude --scope project --yes
+station status
+station uninstall meu-pack --scope project --yes
 ```
 
 ## 5. Publique
@@ -56,9 +56,9 @@ atlana uninstall meu-pack --scope project --yes
 Coloque o pack num repositório git (um repo pode ter vários packs em subpastas). Quem tiver acesso instala direto:
 
 ```bash
-atlana install github:seu-usuario/seus-packs//meu-pack@v0.1.0
+station install github:seu-usuario/seus-packs//meu-pack@v0.1.0
 ```
 
-Repo privado? Funciona com o seu `gh auth login` ou SSH, sem token em arquivo. Para nomes curtos, use `atlana registry add`.
+Repo privado? Funciona com o seu `gh auth login` ou SSH, sem token em arquivo. Para nomes curtos, use `station registry add`.
 
-Antes de tornar um repo público, rode `atlana scan` (ver [release.md](release.md#private-names), em inglês).
+Antes de tornar um repo público, rode `station scan` (ver [release.md](release.md#private-names), em inglês).

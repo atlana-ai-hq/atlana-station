@@ -1,5 +1,5 @@
 # Atlana pack skeleton. Copy this folder, change the names and run:
-#   atlana validate .
+#   station validate .
 # Full guide: docs/authoring.md
 apiVersion: atlana/v1
 kind: Pack
