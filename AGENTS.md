@@ -25,6 +25,7 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 - `internal/registry/`: the Hub's local registry (`hub.yaml`).
 - `internal/build/`: `atlana build`, native plugins (Claude, Cursor, Agent Plugins) in `dist/`.
 - `internal/scan/`: `atlana scan`, private names (a local list, never in the repo) and `private` packs.
+- `compat/`: checks that released versions of Station, Moons, Basalto and Constellations work together, in a fake home (`docs/compatibility.md`). `versions.json` holds the versions.
 - `templates/pack/`: a pack skeleton with every module; it must pass `atlana validate`.
 - `docs/`: authoring, migration and release guides (`docs/authoring.md`, `docs/migration.md`, `docs/release.md`). The authoring and migration guides, the spec and the README also have `*.pt-BR.md` copies.
 - `packs/`: example packs; all of them must pass `atlana validate`.
@@ -33,7 +34,7 @@ A Go CLI (`cmd/station`) that validates packs in the Atlana format and installs 
 ## Commands
 
 ```bash
-scripts/ci.sh                    # every check before a PR: lint, tests here and on Linux in Docker, scan, gitleaks, goreleaser check, govulncheck
+scripts/ci.sh                    # every check before a PR: lint, tests here and on Linux in Docker, scan, gitleaks, compat, goreleaser check, govulncheck
 scripts/ci.sh lint test          # only some steps; GitHub runs all but linux on each PR, and Windows on PRs into main
 gofmt -l .                       # must print nothing
 go vet ./...

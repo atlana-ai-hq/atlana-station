@@ -170,7 +170,7 @@ go vet ./...
 go run ./cmd/station validate packs
 ```
 
-Decisões de arquitetura ficam em [`docs/adr/`](docs/adr/). Instruções para agentes de código estão em [`AGENTS.md`](AGENTS.md).
+As versões de Station, Moons e Basalto que funcionam juntas estão em [compatibilidade](docs/compatibility.md) (em inglês). Decisões de arquitetura ficam em [`docs/adr/`](docs/adr/). Instruções para agentes de código estão em [`AGENTS.md`](AGENTS.md).
 
 ## Licença
 
