@@ -7,9 +7,9 @@
       "about": "the latest releases, together",
       "station": "v0.1.29",
       "moons": "v0.12.1",
-      "basalto": "v0.4.0",
+      "basalto": "v0.5.0",
       "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
-      "back_to": {"station": "v0.1.28", "basalto": "v0.3.1"},
+      "back_to": {"station": "v0.1.28", "basalto": "v0.4.0"},
       "checks": ["pack", "catalogue", "moons", "memory", "refusals", "rollback"]
     },
     {
@@ -24,7 +24,7 @@
       "name": "basalto-minimum",
       "about": "the oldest Station for the current Basalto pack",
       "station": "v0.1.21",
-      "basalto": "v0.4.0",
+      "basalto": "v0.5.0",
       "checks": ["pack"]
     },
     {
