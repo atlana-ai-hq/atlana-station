@@ -1,12 +1,12 @@
 {
   "v": 1,
-  "verified": "2026-12-31",
+  "verified": "2027-01-01",
   "sets": [
     {
       "name": "current",
       "about": "the latest releases, together",
       "station": "v0.1.29",
-      "moons": "v0.12.1",
+      "moons": "v0.13.1",
       "basalto": "v0.5.0",
       "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
       "back_to": {"station": "v0.1.28", "basalto": "v0.4.0"},
@@ -16,7 +16,7 @@
       "name": "moons-minimum",
       "about": "the oldest Station and Basalto for the current Moons",
       "station": "v0.1.28",
-      "moons": "v0.12.1",
+      "moons": "v0.13.1",
       "basalto": "v0.1.0",
       "checks": ["moons", "memory"]
     },
