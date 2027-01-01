@@ -6,12 +6,12 @@ Each product is released on its own. This page says which versions work together
 
 ## Tested versions
 
-Last verified on 2026-12-31. The versions come from [`compat/versions.json`](../compat/versions.json), and a test keeps this table equal to it.
+Last verified on 2027-01-01. The versions come from [`compat/versions.json`](../compat/versions.json), and a test keeps this table equal to it.
 
 | Set | Station | Moons | Basalto | Constellations | Checks |
 | --- | --- | --- | --- | --- | --- |
-| `current`: the latest releases, together | v0.1.29 | v0.12.1 | v0.5.0 | 7d10a4a | pack, catalogue, moons, memory, refusals, rollback |
-| `moons-minimum`: the oldest Station and Basalto for the current Moons | v0.1.28 | v0.12.1 | v0.1.0 | – | moons, memory |
+| `current`: the latest releases, together | v0.1.29 | v0.13.1 | v0.5.0 | 7d10a4a | pack, catalogue, moons, memory, refusals, rollback |
+| `moons-minimum`: the oldest Station and Basalto for the current Moons | v0.1.28 | v0.13.1 | v0.1.0 | – | moons, memory |
 | `basalto-minimum`: the oldest Station for the current Basalto pack | v0.1.21 | – | v0.5.0 | – | pack |
 | `constellations-minimum`: the oldest Station for the current catalogue | v0.1.26 | – | – | 7d10a4a | catalogue |
 | `constellations-too-old`: a Station too old for the catalogue says so | v0.1.21 | – | – | 7d10a4a | catalogue-refused |
