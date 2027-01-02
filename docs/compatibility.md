@@ -10,9 +10,9 @@ Last verified on 2027-01-02. The versions come from [`compat/versions.json`](../
 
 | Set | Station | Moons | Basalto | Constellations | Checks |
 | --- | --- | --- | --- | --- | --- |
-| `current`: the latest releases, together | v0.1.30 | v0.13.1 | v0.6.0 | d63279f | pack, catalogue, moons, memory, refusals, rollback |
+| `current`: the latest releases, together | v0.1.30 | v0.13.1 | v0.7.0 | d63279f | pack, catalogue, moons, memory, refusals, rollback |
 | `moons-minimum`: the oldest Station and Basalto for the current Moons | v0.1.28 | v0.13.1 | v0.1.0 | – | moons, memory |
-| `basalto-minimum`: the oldest Station for the current Basalto pack | v0.1.21 | – | v0.6.0 | – | pack |
+| `basalto-minimum`: the oldest Station for the current Basalto pack | v0.1.21 | – | v0.7.0 | – | pack |
 | `constellations-minimum`: the oldest Station for the current catalogue | v0.1.27 | – | – | d63279f | catalogue |
 | `constellations-too-old`: a Station too old for the catalogue says so | v0.1.21 | – | – | d63279f | catalogue-refused |
 
@@ -99,7 +99,7 @@ Install the version you want, then restart the agents that are open:
 
 ```sh
 go install github.com/atlana-ai-hq/atlana-station/cmd/station@v0.1.29
-go install github.com/atlana-ai-hq/atlana-basalto/cmd/basalto@v0.5.0
+go install github.com/atlana-ai-hq/atlana-basalto/cmd/basalto@v0.6.0
 ```
 
 - **Station and Basalto:** nothing else to do. The `rollback` check covers these two versions.
