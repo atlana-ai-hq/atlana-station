@@ -8,7 +8,7 @@
       "station": "v0.1.29",
       "moons": "v0.13.1",
       "basalto": "v0.6.0",
-      "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
+      "constellations": "d63279f38afe1f2a409c86c95ea369d8c261f899",
       "back_to": {"station": "v0.1.28", "basalto": "v0.5.0"},
       "checks": ["pack", "catalogue", "moons", "memory", "refusals", "rollback"]
     },
@@ -30,15 +30,15 @@
     {
       "name": "constellations-minimum",
       "about": "the oldest Station for the current catalogue",
-      "station": "v0.1.26",
-      "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
+      "station": "v0.1.27",
+      "constellations": "d63279f38afe1f2a409c86c95ea369d8c261f899",
       "checks": ["catalogue"]
     },
     {
       "name": "constellations-too-old",
       "about": "a Station too old for the catalogue says so",
       "station": "v0.1.21",
-      "constellations": "7d10a4a1e1e10bce7525444a2cbb8b41c3fb8763",
+      "constellations": "d63279f38afe1f2a409c86c95ea369d8c261f899",
       "checks": ["catalogue-refused"]
     }
   ]
