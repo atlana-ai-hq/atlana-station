@@ -5,8 +5,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: atlana version
-      description: Output of `atlana version`.
+      label: station version
+      description: Output of `station version`.
     validations:
       required: true
   - type: input

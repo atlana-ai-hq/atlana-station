@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The project's checks, in one place. GitHub Actions runs lint, test, scan,
-# release and vuln on each pull request; run everything on your machine
+# compat, release and vuln on each pull request; run everything on your machine
 # before you open one: macOS is your Mac, Linux runs in Docker. Windows runs
 # only on GitHub, on pull requests into main and weekly.
 #
-#   scripts/ci.sh            everything: lint test scan release vuln linux
+#   scripts/ci.sh            everything: lint test scan compat release vuln linux
 #   scripts/ci.sh lint test  only those steps
 #
 # The scan checks private names from ~/.config/atlana/private-names.txt or
@@ -44,13 +44,13 @@ run_test() {
 	# -count=1: caching the result means hashing every file the recovery
 	# tests opened, which takes longer than running them.
 	go test -count=1 -race -cover ./...
-	step "atlana validate packs and templates"
+	step "station validate packs and templates"
 	go run ./cmd/station validate packs
 	go run ./cmd/station validate templates
 }
 
 run_scan() {
-	step "atlana scan"
+	step "station scan"
 	go run ./cmd/station scan .
 	step "gitleaks"
 	if [ -n "${GITHUB_ACTIONS:-}" ] && ! command -v gitleaks >/dev/null; then
@@ -61,6 +61,31 @@ run_scan() {
 	fi
 	need gitleaks "brew install gitleaks (CI uses $GITLEAKS_VERSION)"
 	gitleaks git --redact --no-banner .
+}
+
+run_compat() {
+	local bin
+	bin=$(mktemp -d)
+	go build -o "$bin/station" ./cmd/station
+	step "this station with the current releases (docs/compatibility.md)"
+	go run ./compat --set current --station "$bin/station"
+	step "released versions together"
+	go run ./compat
+	rm -rf "$bin"
+}
+
+# The weekly run: not in the default steps, because a release elsewhere can
+# fail it without a change here.
+run_newest() {
+	step "the newest releases together"
+	go run ./compat --set newest
+}
+
+# The latest release, installed as the README says. Not in the default steps:
+# it tests what is published, not this checkout.
+run_install() {
+	step "install the latest release ($(go env GOOS))"
+	go run ./installcheck
 }
 
 run_release() {
@@ -91,15 +116,15 @@ run_linux() {
 			set -e
 			cp -a /src /w && cd /w
 			if [ -f .git ]; then rm .git && git init -q; fi
-			scripts/ci.sh test'
+			scripts/ci.sh test compat'
 }
 
 steps=("$@")
-[ ${#steps[@]} -gt 0 ] || steps=(lint test scan release vuln linux)
+[ ${#steps[@]} -gt 0 ] || steps=(lint test scan compat release vuln linux)
 for s in "${steps[@]}"; do
 	case $s in
-	lint | test | scan | release | vuln | linux) "run_$s" ;;
-	*) echo "unknown step $s: use lint, test, scan, release, vuln or linux" >&2; exit 2 ;;
+	lint | test | scan | compat | newest | install | release | vuln | linux) "run_$s" ;;
+	*) echo "unknown step $s: use lint, test, scan, compat, newest, install, release, vuln or linux" >&2; exit 2 ;;
 	esac
 done
 printf '\nci: passed: %s\n' "${steps[*]}"

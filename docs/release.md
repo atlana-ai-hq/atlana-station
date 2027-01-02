@@ -9,13 +9,14 @@ go test -race ./...
 go run ./cmd/station validate packs
 go run ./cmd/station validate templates
 go run ./cmd/station scan .      # private names and private packs
+scripts/ci.sh compat            # with the released Moons, Basalto and Constellations
 ```
 
 CI also runs **gitleaks** for secrets.
 
 ## Private names
 
-`atlana scan` looks for names that can't go into a public repository (employer, internal projects, clients). The list is **never** in the repo:
+`station scan` looks for names that can't go into a public repository (employer, internal projects, clients). The list is **never** in the repo:
 
 - **Local:** `~/.config/atlana/private-names.txt`, one name per line (`#` starts a comment).
 - **CI:** the `ATLANA_PRIVATE_NAMES` secret, with comma-separated names.
@@ -32,17 +33,19 @@ The configuration is in [`.goreleaser.yaml`](../.goreleaser.yaml):
 - **Archives:** `.tar.gz` (`.zip` on Windows), with `checksums.txt`.
 - **Homebrew:** a cask in the `atlana-ai-hq/homebrew-tap` tap.
 
-The `.github/workflows/release.yml` workflow runs on every `v*` tag: `atlana scan` and then `goreleaser release --clean`. CI runs `goreleaser check` on each pull request.
+The `.github/workflows/release.yml` workflow runs on every `v*` tag: `station scan` and then `goreleaser release --clean`. CI runs `goreleaser check` on each pull request.
 
 ### Secrets
 
 | Secret | What for | Without it |
 |---|---|---|
 | `GITHUB_TOKEN` | publish the release (automatic) | n/a |
-| `ATLANA_PRIVATE_NAMES` | the `atlana scan` list | the scan only checks `private` packs |
+| `ATLANA_PRIVATE_NAMES` | the `station scan` list | the scan only checks `private` packs |
 | `HOMEBREW_TAP_GITHUB_TOKEN` | publish the cask to `atlana-ai-hq/homebrew-tap` (a token that can write only to that repo) | the cask isn't published |
 | `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD` | the Developer ID Application certificate (`.p12` in base64) and its password | the macOS binary ships unsigned |
 | `MACOS_NOTARY_ISSUER_ID`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_KEY` | the App Store Connect API key (`.p8` in base64) for notarization | no notarization |
+
+**Decision (2026-12-31):** no Apple signing for now. It needs a paid Apple Developer Program account and a Developer ID certificate, and will be decided again after the first external testers. Until then macOS users install with Go.
 
 Without signing and notarization, Gatekeeper blocks the downloaded binary on macOS. Don't work around it by removing the quarantine: set up the Apple secrets before announcing `brew install`. Linux, Windows and `go install` don't depend on this.
 
@@ -58,6 +61,8 @@ Without signing and notarization, Gatekeeper blocks the downloaded binary on mac
 
 - A `vX.Y.Z` tag on `main`, in SemVer. Conventional Commits messages build the changelog.
 - `go install github.com/atlana-ai-hq/atlana-station/cmd/station@vX.Y.Z` keeps working without a release.
+- After a release, the `Install` workflow installs it on Linux, macOS and Windows and uses it once (`scripts/ci.sh install` does it on your machine). Check that it passes.
+- After a release, move the `current` set in `compat/versions.json` to it ([compatibility](compatibility.md)).
 
 ## Translations
 

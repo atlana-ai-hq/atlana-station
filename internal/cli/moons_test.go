@@ -12,7 +12,7 @@ import (
 )
 
 // TestMoonsChild is the child side of the tests below: syscall.Exec
-// replaces the process, so atlana moons runs in its own test binary.
+// replaces the process, so station moons runs in its own test binary.
 func TestMoonsChild(t *testing.T) {
 	if os.Getenv("ATLANA_TEST_MOONS_CHILD") != "1" {
 		t.Skip("run by the moons hand-off tests")
@@ -25,7 +25,7 @@ func TestMoonsChild(t *testing.T) {
 	os.Exit(a.Run(append([]string{"moons"}, args...)))
 }
 
-// runChild runs `atlana moons args…` in a child with PATH set to path and
+// runChild runs `station moons args…` in a child with PATH set to path and
 // the working directory dir, and returns its exit code and stderr.
 func runChild(t *testing.T, path, dir string, args ...string) (int, string) {
 	t.Helper()

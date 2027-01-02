@@ -1,10 +1,10 @@
 package i18n
 
-// `atlana new moon` (atlana US-2): the same flags as `moons new <name>`.
+// `station new moon` (atlana US-2): the same flags as `moons new <name>`.
 func init() {
 	add(map[string]string{
-		"%w: use `atlana new moon <name> --provider … --purpose … --task …`": "%w: use `atlana new moon <nome> --provider … --purpose … --task …`",
-		"claude, grok, opencode, openai, gemini, openrouter or local":        "claude, grok, opencode, openai, gemini, openrouter ou local",
+		"%w: use `station new moon <name> --provider … --purpose … --task …`": "%w: use `station new moon <nome> --provider … --purpose … --task …`",
+		"claude, grok, opencode, openai, gemini, openrouter or local":         "claude, grok, opencode, openai, gemini, openrouter ou local",
 		"subscription or api_key":                      "subscription ou api_key",
 		"the server URL, only for --provider local":    "a URL do servidor, só para --provider local",
 		"the model; empty uses the provider's default": "o modelo; vazio usa o padrão do provedor",
