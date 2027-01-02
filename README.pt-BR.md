@@ -104,7 +104,7 @@ O `station validate` confere todo o formato moons/v1, incluindo `provider: openr
 O pack `authoring` ensina seu agente a criar moons, skills e packs:
 
 ```bash
-station install github:atlana-ai-hq/atlana-station//packs/authoring@v0.1.29
+station install github:atlana-ai-hq/atlana-station//packs/authoring@v0.1.30
 ```
 
 Depois peça ao agente: "create a moon", "create a skill" ou "create a pack". Ele também pode salvar uma cópia no seu próprio repositório de packs, numa branch nova com um commit; ele nunca faz push. Antes, diga ao atlana onde fica esse repositório:

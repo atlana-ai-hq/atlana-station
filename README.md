@@ -102,7 +102,7 @@ station new moon hello --provider claude --purpose "A first moon to try." --task
 The `authoring` pack teaches your agent to create moons, skills and packs:
 
 ```bash
-station install github:atlana-ai-hq/atlana-station//packs/authoring@v0.1.29
+station install github:atlana-ai-hq/atlana-station//packs/authoring@v0.1.30
 ```
 
 Then ask your agent: "create a moon", "create a skill" or "create a pack". It can also save a copy in your own packs repo, on a new branch with one commit; it never pushes. Tell Station where that repo lives first:

@@ -5,11 +5,11 @@
     {
       "name": "current",
       "about": "the latest releases, together",
-      "station": "v0.1.29",
+      "station": "v0.1.30",
       "moons": "v0.13.1",
       "basalto": "v0.6.0",
       "constellations": "d63279f38afe1f2a409c86c95ea369d8c261f899",
-      "back_to": {"station": "v0.1.28", "basalto": "v0.5.0"},
+      "back_to": {"station": "v0.1.29", "basalto": "v0.5.0"},
       "checks": ["pack", "catalogue", "moons", "memory", "refusals", "rollback"]
     },
     {
